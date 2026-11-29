@@ -27,6 +27,7 @@ from starlette.types import (  # noqa: E402
     Send,
 )
 
+import semantica.workbench.app as app_module  # noqa: E402
 from semantica.workbench.app import (  # noqa: E402
     CONTENT_SECURITY_POLICY,
     ApiError,
@@ -418,7 +419,7 @@ def test_error_envelope_for_http_validation_and_unhandled_errors(
 def test_route_modules_are_discovered_in_name_order(
     settings: Settings, client: TestClient
 ) -> None:
-    assert register_routers(create_app(settings)) == ["meta"]
+    assert register_routers(create_app(settings)) == ["identity", "meta"]
     assert client.get("/api/health").status_code == 200
 
 
@@ -452,16 +453,57 @@ def test_startup_hooks_run_only_for_delivered_modules(
         assert _json(client.get("/api/health"))["identity_configured"] is True
 
 
-def test_require_identity_fails_closed_until_wp03_lands(client: TestClient) -> None:
+def _protected(client: TestClient) -> None:
     def protected() -> dict:
         return {"ok": True}
 
     cast(FastAPI, client.app).add_api_route(
         "/api/__protected", protected, dependencies=[Depends(require_identity)]
     )
-    response = client.get("/api/__protected")
-    assert response.status_code == 503
-    assert _json(response)["error"]["code"] == "IDENTITY_NOT_CONFIGURED"
+
+
+def test_require_identity_fails_closed_without_a_usable_key(
+    client: TestClient,
+) -> None:
+    """WP03 delivers the identity module: no key is 401, a wrong key is 401,
+    and a delivered module with nothing configured yet answers 503."""
+    _protected(client)
+    with client:  # startup opens the workspace and bootstraps the identities
+        assert client.get("/api/__protected").status_code == 401
+        refused = client.get("/api/__protected", headers={"X-API-Key": "nope"})
+        assert _json(refused)["error"]["code"] == "UNAUTHORIZED"
+        conn = cast(FastAPI, client.app).state.workbench.connect()
+        from semantica.workbench.db.connection import immediate
+
+        with immediate(conn):
+            conn.execute("DELETE FROM identities")
+        conn.close()
+        response = client.get("/api/__protected", headers={"X-API-Key": "wbk_x"})
+        assert response.status_code == 503
+        assert _json(response)["error"]["code"] == "IDENTITY_NOT_CONFIGURED"
+
+
+def test_require_identity_fails_closed_while_the_module_is_undelivered(
+    settings: Settings,
+    client_factory: Callable[..., TestClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lazy wiring point keeps its fail-closed promise for as long as no
+    identity module exists (later packages rely on the same mechanism)."""
+    monkeypatch.setitem(sys.modules, "semantica.workbench.auth", None)
+    monkeypatch.setattr(
+        "semantica.workbench.app.STARTUP_HOOKS",
+        tuple(h for h in app_module.STARTUP_HOOKS if ".auth." not in h),
+    )
+    monkeypatch.setattr(
+        "semantica.workbench.app.SHUTDOWN_HOOKS",
+        tuple(h for h in app_module.SHUTDOWN_HOOKS if ".auth." not in h),
+    )
+    with client_factory(settings) as client:
+        _protected(client)
+        response = client.get("/api/__protected")
+        assert response.status_code == 503
+        assert _json(response)["error"]["code"] == "IDENTITY_NOT_CONFIGURED"
 
 
 # --------------------------------------------------------------------- probes and CLI
@@ -539,14 +581,17 @@ def test_shutdown_hooks_run_for_delivered_modules(
     setattr(fake_db, "close_workspace", lambda cfg: calls.append("close"))
     # The same module also answers "which workspace is open" (WP02 contract).
     setattr(fake_db, "current_workspace", lambda root: opened if calls else None)
+    fake_auth = ModuleType("semantica.workbench.auth")
+    setattr(fake_auth, "bootstrap", lambda cfg: calls.append("bootstrap"))
     monkeypatch.setitem(
         sys.modules, "semantica.workbench.db", ModuleType("semantica.workbench.db")
     )
     monkeypatch.setitem(sys.modules, "semantica.workbench.db.connection", fake_db)
+    monkeypatch.setitem(sys.modules, "semantica.workbench.auth", fake_auth)
     with client_factory(settings) as client:
-        assert calls == ["open"]
+        assert calls == ["open", "bootstrap"]  # workspace first, then identities
         assert client.app.state.workbench is opened
-    assert calls == ["open", "close"]
+    assert calls == ["open", "bootstrap", "close"]
 
 
 def test_decision_model_probe_only_trusts_a_healthy_endpoint(

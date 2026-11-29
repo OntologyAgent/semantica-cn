@@ -751,8 +751,9 @@ def test_workspace_hook_and_request_connection(settings, client_factory) -> None
         assert {"artifacts", "sources", "tmp", "workspace.db"} <= {
             p.name for p in settings.root.iterdir()
         }
-        assert client.get("/api/__count2").json() == {"identities": 0}
-        assert client.get("/api/__count2").json() == {"identities": 0}
+        # WP03's startup hook has created the three preset identities by now.
+        assert client.get("/api/__count2").json() == {"identities": 3}
+        assert client.get("/api/__count2").json() == {"identities": 3}
         assert client.get("/api/__boom").status_code == 500
     assert len(seen) == 3 and all(isinstance(c, Connection) for c in seen)
     for used in seen:

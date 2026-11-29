@@ -23,7 +23,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler
 from urllib.request import Request as UrlRequest
 from urllib.request import build_opener
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -375,7 +375,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             call_hook(hook, app.state.settings)
 
 
-def require_identity() -> object:
+def require_identity(
+    request: Request, x_api_key: str | None = Header(default=None, alias="X-API-Key")
+) -> object:
     """FastAPI dependency: the identity bound to the request's ``X-API-Key`` (WP03).
 
     Fail-closed: while the identity module is not delivered, every protected
@@ -387,7 +389,7 @@ def require_identity() -> object:
     auth = _optional_module(_AUTH_MODULE)
     if auth is None:
         raise ApiError(503, "IDENTITY_NOT_CONFIGURED", "服务端尚未配置任何身份")
-    return auth.current_identity()
+    return auth.current_identity(request, x_api_key)
 
 
 def identity_configured(settings: Settings) -> bool:

@@ -11,6 +11,8 @@ an injection point by printing a known line, then the parent kills it.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import socket
 import subprocess
@@ -77,6 +79,28 @@ def client_factory(settings: Settings) -> Callable[..., TestClient]:
     testclient = pytest.importorskip("fastapi.testclient")
     from semantica.workbench.app import create_app
 
+    class QuietClient(testclient.TestClient):
+        """A ``TestClient`` whose app-start output (the keys bootstrap prints once)
+        is captured in ``boot_output`` instead of the test runner's stdout."""
+
+        boot_output: io.StringIO
+
+        def __enter__(self) -> "QuietClient":
+            self.boot_output = io.StringIO()
+            self._redirect = contextlib.redirect_stdout(self.boot_output)
+            self._redirect.__enter__()
+            try:
+                return super().__enter__()
+            except BaseException:
+                self._redirect.__exit__(None, None, None)
+                raise
+
+        def __exit__(self, *args: object) -> None:
+            try:
+                super().__exit__(*args)
+            finally:
+                self._redirect.__exit__(None, None, None)
+
     def factory(
         app_settings: Settings | None = None,
         *,
@@ -85,7 +109,7 @@ def client_factory(settings: Settings) -> Callable[..., TestClient]:
     ) -> TestClient:
         """``frontend_dir`` goes to ``create_app``; ``client_kwargs`` to the client."""
         app = create_app(app_settings or settings, frontend_dir=frontend_dir)
-        return testclient.TestClient(
+        return QuietClient(
             app, base_url="http://127.0.0.1:8765", **dict(client_kwargs or {})
         )
 

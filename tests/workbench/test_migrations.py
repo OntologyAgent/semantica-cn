@@ -1131,32 +1131,37 @@ def test_real_valued_columns_reject_non_numbers(migrated: sqlite3.Connection) ->
         )
 
 
-def test_identifiers_must_be_text(migrated: sqlite3.Connection) -> None:
-    """A 26-byte BLOB has length 26 but is not an identifier."""
+def test_identifiers_must_be_text_of_length_26(migrated: sqlite3.Connection) -> None:
+    """A 26-byte BLOB has length 26 but is not an identifier; a 25-character
+    text is text but not an identifier either."""
     columns = sorted(set(_identifier_columns()))
-    assert len(columns) == 32, columns
+    assert len(columns) == 33, columns
     _minimal(migrated)
-    blob = b"x'" + b"\x00" * 26 + b"'"
+    bad_values = (
+        b"x'" + b"\x00" * 26 + b"'",
+        "01TOOSHORT" + "0" * 15,  # 25 characters
+    )  # blob, 25 chars
     for table, column in columns:
         info = list(migrated.execute(f"PRAGMA table_info({table})"))
         row = dict(migrated.execute(f"SELECT * FROM {table} LIMIT 1").fetchone())
         cols = [r["name"] for r in info]
-        values = dict(row)
-        values[column] = blob
-        for key in (r["name"] for r in info if r["pk"]):  # keep the keys distinct
-            if (
-                isinstance(values[key], str)
-                and len(values[key]) == 26
-                and key != column
-            ):
-                values[key] = _ulid("Y", 4)
-        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
-            with immediate(migrated):
-                migrated.execute(
-                    f"INSERT INTO {table} ({', '.join(cols)})"
-                    f" VALUES ({', '.join('?' * len(cols))})",
-                    tuple(values[c] for c in cols),
-                )
+        for bad in bad_values:
+            values = dict(row)
+            values[column] = bad
+            for key in (r["name"] for r in info if r["pk"]):  # keep the keys distinct
+                if (
+                    isinstance(values[key], str)
+                    and len(values[key]) == 26
+                    and key != column
+                ):
+                    values[key] = _ulid("Y", 4)
+            with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+                with immediate(migrated):
+                    migrated.execute(
+                        f"INSERT INTO {table} ({', '.join(cols)})"
+                        f" VALUES ({', '.join('?' * len(cols))})",
+                        tuple(values[c] for c in cols),
+                    )
 
 
 def _enum_and_boolean_checks() -> list[tuple[str, str, str]]:
@@ -1164,19 +1169,24 @@ def _enum_and_boolean_checks() -> list[tuple[str, str, str]]:
     sql = (MIGRATIONS_DIR / INIT).read_text()
     found = []
     for table in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", sql, re.S):
-        for col in re.finditer(r"CHECK \((\w+) IN \(([^)]*)\)\)", table.group(2)):
-            allowed = [v.strip() for v in col.group(2).split(",")]
+        for col in re.finditer(
+            r"CHECK \((?:(\w+) IS NULL OR )?[\"']?(\w+)[\"']? IN \(([^)]*)\)\)",
+            table.group(2),
+        ):
+            allowed = [v.strip() for v in col.group(3).split(",")]
             if allowed[0].isdigit():  # an integer list: the first gap after it
                 bad = str(max(int(v) for v in allowed) + 1)
             else:
                 bad = "'__nope__'"
-            found.append((table.group(1), col.group(1), bad))
+            found.append((table.group(1), col.group(2), bad))
     return sorted(set(found))
 
 
 def test_every_enum_and_boolean_check_is_enforced(migrated: sqlite3.Connection) -> None:
     probes = _enum_and_boolean_checks()
-    assert len(probes) >= 40, probes
+    assert (
+        len(probes) == 42
+    ), probes  # every IN check in the schema, quoted names included
     _minimal(migrated)
     project = migrated.execute("SELECT id FROM projects").fetchone()[0]
     with immediate(migrated):
@@ -1197,16 +1207,6 @@ def test_every_enum_and_boolean_check_is_enforced(migrated: sqlite3.Connection) 
 
 def test_cross_column_and_format_checks(migrated: sqlite3.Connection) -> None:
     ids = _minimal(migrated)
-    with immediate(migrated):
-        (
-            migrated.execute(
-                "UPDATE import_censuses SET modeled_triples = source_triples + 1 WHERE"
-                " snapshot_id = ?",
-                (ids["SNAP"],),
-            )
-            if False
-            else None
-        )
     with pytest.raises(
         sqlite3.IntegrityError, match="modeled_triples <= source_triples"
     ):
@@ -1224,10 +1224,91 @@ def test_cross_column_and_format_checks(migrated: sqlite3.Connection) -> None:
                 " updated_at) VALUES (?, '2026-1', NULL, 'CNY', ?, ?)",
                 (ids["PROJ"], ids["IDENT"], T0),
             )
-    for bad_uri in ("https://example.org/x#", "ftp://example.org/x/"):
+    for bad_uri in (  # each case breaks exactly one of the two checks
+        "https://example.org/x#",  # a fragment
+        "https://example.org/x",  # no trailing slash
+        "ftp://example.org/x/",  # neither http nor https
+    ):
         with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
             with immediate(migrated):
                 migrated.execute(
                     "UPDATE projects SET base_uri = ? WHERE id = ?",
                     (bad_uri, ids["PROJ"]),
                 )
+
+
+def test_every_json_column_rejects_text_that_is_not_json(
+    migrated: sqlite3.Connection,
+) -> None:
+    sql = (MIGRATIONS_DIR / INIT).read_text()
+    probes = [
+        (table.group(1), col.group(1))
+        for table in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", sql, re.S)
+        for col in re.finditer(
+            r"CHECK \((?:\w+ IS NULL OR )?json_valid\((\w+)\)\)", table.group(2)
+        )
+    ]
+    assert len(probes) == 42, probes
+    _minimal(migrated)
+    project = migrated.execute("SELECT id FROM projects").fetchone()[0]
+    with immediate(migrated):
+        migrated.execute(
+            "INSERT INTO event_counters (project_id, last_seq) VALUES (?, 1)",
+            (project,),
+        )
+        migrated.execute(
+            "INSERT INTO event_log (project_id, seq, event_type, payload, created_at)"
+            " VALUES (?, 1, 'a', '{}', ?)",
+            (project, T0),
+        )
+        for trigger in _objects(migrated, "trigger"):
+            migrated.execute(f"DROP TRIGGER {trigger}")
+    for table, column in probes:
+        with pytest.raises(sqlite3.IntegrityError, match="json_valid"):
+            with immediate(migrated):
+                migrated.execute(
+                    f"UPDATE {table} SET {column} = 'not json' WHERE rowid ="
+                    f" (SELECT MIN(rowid) FROM {table})"
+                )
+
+
+def test_cross_column_rules(migrated: sqlite3.Connection) -> None:
+    ids = _minimal(migrated)
+    with immediate(
+        migrated
+    ):  # judgments is append-only: the probe goes past its triggers
+        for trigger in _objects(migrated, "trigger"):
+            migrated.execute(f"DROP TRIGGER {trigger}")
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+        with immediate(migrated):  # a run-scoped thread needs a run
+            migrated.execute(
+                "UPDATE threads SET run_id = NULL, page_key = NULL WHERE id = ?",
+                (ids["THRD"],),
+            )
+    with immediate(migrated):  # a page-scoped thread needs a page
+        migrated.execute(
+            "UPDATE threads SET scope = 'page', run_id = NULL, page_key = 'classes'"
+            " WHERE id = ?",
+            (ids["THRD"],),
+        )
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+        with immediate(
+            migrated
+        ):  # applied judgments must record threshold and eval set
+            migrated.execute(
+                "UPDATE judgments SET applied = 1, threshold_used = NULL WHERE id = ?",
+                (ids["JUDG"],),
+            )
+
+
+def test_the_migration_record_needs_a_filename(tmp_path: Path) -> None:
+    _write(tmp_path, "001_init.sql", "CREATE TABLE a (x INTEGER);")
+    conn = connect(tmp_path / "db.sqlite")
+    migrate(conn, tmp_path, now=NOW)
+    with pytest.raises(sqlite3.IntegrityError, match="NOT NULL"):
+        with immediate(conn):
+            conn.execute(
+                "INSERT INTO schema_migrations (filename, sha256, applied_at)"
+                " VALUES (NULL, 'x', ?)",
+                (T0,),
+            )

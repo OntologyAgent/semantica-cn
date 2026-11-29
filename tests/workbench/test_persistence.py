@@ -21,6 +21,7 @@ import pytest
 
 from semantica.workbench.db.connection import (
     NestedTransaction,
+    TransactionClosedInsideBlock,
     WorkspaceError,
     WriteOutsideTransaction,
     immediate,
@@ -840,7 +841,6 @@ def test_guard_covers_cursors_comments_ctes_ddl_and_pragmas(
         "PRAGMA optimize",
         "PRAGMA shrink_memory",
         "PRAGMA incremental_vacuum",
-        "PRAGMA wal_flush",
         "EXPLAIN PRAGMA foreign_keys = OFF",  # flag pragmas act at parse time
         "EXPLAIN PRAGMA optimize",  # bare action pragmas through EXPLAIN too
         "EXPLAIN QUERY PLAN PRAGMA wal_checkpoint",
@@ -1071,7 +1071,11 @@ def test_a_plain_sqlite_connection_is_judged_by_in_transaction_alone(
     ``sqlite3`` connection (not what the workbench opens) falls back to
     ``in_transaction``, so a deferred BEGIN satisfies it there. Pinned so the
     fallback is a documented choice, not an accident."""
-    _project(workspace.connect())
+    setup = workspace.connect()
+    try:
+        _project(setup)
+    finally:
+        setup.close()
     plain = sqlite3.connect(workspace.db_path, isolation_level=None)
     plain.row_factory = sqlite3.Row
     try:
@@ -1108,3 +1112,81 @@ def test_a_closed_connection_inside_a_block_keeps_the_blocks_error(
         with immediate(conn):
             conn.close()
             raise RuntimeError("boom")
+
+
+# ----------------------------------------------------------- review cycle 4 additions
+def test_begin_immediate_is_reserved_for_the_context_manager(
+    conn: sqlite3.Connection,
+) -> None:
+    """Even on a connection that has already run a block (its BEGIN statement is
+    cached, so the authorizer is not asked again), nobody else opens a transaction."""
+    with pytest.raises(WriteOutsideTransaction, match="outside an immediate"):
+        conn.execute("BEGIN IMMEDIATE")
+    with immediate(conn):
+        pass
+    assert not conn.in_transaction
+    with pytest.raises(WriteOutsideTransaction, match="outside an immediate"):
+        conn.execute("BEGIN IMMEDIATE")
+    assert not conn.in_transaction and not conn.in_immediate
+
+
+def test_a_failed_commit_rolls_back_and_the_connection_stays_usable(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project(conn)
+    calls: list[str] = []
+    real_end = conn._end
+
+    def failing_end(verb: str) -> None:
+        calls.append(verb)
+        if verb == "commit" and calls.count("commit") == 1:  # fail once
+            raise sqlite3.OperationalError("database or disk is full")
+        real_end(verb)
+
+    monkeypatch.setattr(conn, "_end", failing_end)
+    with pytest.raises(sqlite3.OperationalError, match="full"):
+        with immediate(conn):
+            ProjectRepository(conn).update_fields(PID, name="lost", now=T1)
+    assert calls == ["commit", "rollback"]
+    assert not conn.in_transaction and not conn.in_immediate
+    assert (
+        ProjectRepository(conn).get(PID).name == "示例项目"
+    ), "the write was not committed"
+    with immediate(conn):  # the connection is still usable
+        ProjectRepository(conn).update_fields(PID, name="after", now=T1)
+    assert ProjectRepository(conn).get(PID).name == "after"
+
+
+def test_an_implicit_rollback_inside_the_block_cannot_pass_as_committed(
+    conn: sqlite3.Connection,
+) -> None:
+    _project(conn)
+    with pytest.raises(TransactionClosedInsideBlock, match="ended inside the block"):
+        with immediate(conn):
+            conn.execute("UPDATE projects SET name = 'written before the conflict'")
+            with pytest.raises(sqlite3.IntegrityError):
+                conn.execute("INSERT OR ROLLBACK INTO projects (id) VALUES (?)", (PID,))
+            assert not conn.in_immediate and not conn.in_transaction
+            with pytest.raises(
+                WriteOutsideTransaction
+            ):  # nothing may run in autocommit now
+                conn.execute("UPDATE projects SET name = 'after the rollback'")
+    assert ProjectRepository(conn).get(PID).name == "示例项目"
+
+
+def test_the_transaction_control_mode_cannot_be_changed(
+    conn: sqlite3.Connection,
+) -> None:
+    assert (
+        conn.autocommit == sqlite3.LEGACY_TRANSACTION_CONTROL
+        and conn.isolation_level is None
+    )
+    with pytest.raises(AttributeError, match="legacy transaction control"):
+        conn.autocommit = False
+    assert conn.autocommit == sqlite3.LEGACY_TRANSACTION_CONTROL
+    conn.isolation_level = (
+        "DEFERRED"  # the attribute is settable; the guard still holds
+    )
+    with pytest.raises(WriteOutsideTransaction):
+        conn.execute("UPDATE projects SET name = 'implicit'")
+    conn.isolation_level = None

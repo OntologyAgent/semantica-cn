@@ -48,7 +48,10 @@ class Repository:
 
         A deferred ``BEGIN`` or a bare ``SAVEPOINT`` opens a transaction as far
         as SQLite is concerned, but it is not the write lock this layer
-        promises, so it does not count.
+        promises, so it does not count. Only the workbench's own
+        :class:`~semantica.workbench.db.connection.Connection` carries the
+        flag; a plain ``sqlite3`` connection (tests, tooling) is judged by
+        ``in_transaction`` alone.
         """
         flagged = getattr(self._conn, "in_immediate", None)
         open_ = self._conn.in_transaction if flagged is None else bool(flagged)

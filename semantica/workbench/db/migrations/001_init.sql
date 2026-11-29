@@ -347,7 +347,7 @@ CREATE TABLE messages (
     content           TEXT NOT NULL,
     sources           TEXT CHECK (sources IS NULL OR json_valid(sources)),
     context           TEXT CHECK (context IS NULL OR json_valid(context)),
-    run_id            TEXT,
+    run_id            TEXT CHECK (run_id IS NULL OR (typeof(run_id) = 'text' AND length(run_id) = 26)),
     a2ui_messages     TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(a2ui_messages)),
     through_event_seq INTEGER NOT NULL CHECK (typeof(through_event_seq) = 'integer' AND through_event_seq >= 0),
     created_at        TEXT NOT NULL,

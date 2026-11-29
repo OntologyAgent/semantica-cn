@@ -4,12 +4,12 @@ artifact_type: spec-kitty.analysis-report
 command: /spec-kitty.analyze
 mission_slug: ontology-workbench-01M8K940
 mission_id: 01M8K940HCBX2D15PH2TAFH8D8
-generated_at: '2026-11-29T15:02:38.738680+00:00'
+generated_at: '2026-11-29T15:06:22.478214+00:00'
 analyzer_agent: zcode
 input_artifacts:
   spec.md:
     path: kitty-specs/ontology-workbench-01M8K940/spec.md
-    sha256: c6bfc0e139c0f5963e7d4f57c3ca73bc331367f03629b6f4cabb60b3818ec47f
+    sha256: 712d2d7d39b472d22f03c83182d060e9404c6124c24584f5bcf4df2693d16dbd
   plan.md:
     path: kitty-specs/ontology-workbench-01M8K940/plan.md
     sha256: 1e2acde789e28112bb6c6e0d56a24eb5d8daeb6dc560597332b52464a1c33067
@@ -21,16 +21,12 @@ input_artifacts:
     sha256: a5e01a009b82bb321c397f1f4d566511a1a4713370ab47480516eb838cffce67
 verdict: ready
 issue_counts:
-  medium: 1
-  low: 1
-  critical: 0
   high: 0
+  medium: 0
+  critical: 0
+  low: 1
   info: 0
 findings:
-- id: A1
-  severity: medium
-  category: ambiguity
-  summary: 几个默认值已写进规格并标「待用户确认」，但用户尚未确认：审批超时 15 分钟与最后两分钟 2 分钟；批量动作升 L3 的阈值 20 个对象；计划预览的步骤数阈值 8 步；放权的连续批准阈值 3 次、每次运行上限 5 次、可委托动作类 `export_delivery` 与 `delete_class`；判断自动生效的阈值（术语映射 0.8、生长建议 0.7、重复判断 0.9、审计 0.9、分诊 0.8，规划者取的起点）；是否做暗色主题（Q-02，默认不做）。实现按这些默认值进行不会分叉，所以不再阻塞。
 - id: T1
   severity: low
   category: terminology
@@ -39,15 +35,12 @@ findings:
 
 ## Specification Analysis Report
 
-Mission `ontology-workbench-01M8K940` · 分支 `feature/ontology-workbench` · 第二轮（第一轮报告的 27 条发现修正之后）。分析对象：`spec.md`、`plan.md`、`tasks.md` 及 33 个工作包提示文件、`data-model.md`、`contracts/`、`.kittify/charter/charter.md`。
+Mission `ontology-workbench-01M8K940` · 分支 `feature/ontology-workbench` · 第三轮（第二轮之后，用户确认了全部待定默认值并写回 `spec.md`；实现门要求报告晚于最后一次规划改动，故重新分析落盘）。分析对象：`spec.md`、`plan.md`、`tasks.md` 及 33 个工作包提示文件、`data-model.md`、`contracts/`、`.kittify/charter/charter.md`。
 
-**结论：ready**——没有 high 或 critical 发现。第一轮的 8 条 high 与 19 条 medium/low 已全部修正并提交（规划文档 `56d528f2`，任务 `3608cdaf`）；其中一条 medium（C2「质量报告指出被剔除的空值数量没有任务」）是第一轮的误报——WP07 的 `dropped_values` 断言早已产出该计数，WP11 的质量报告卡片按 `checks[].count` 展示。
-
-修正要点：给 WP12、WP17、WP29、WP30、WP31 补上它们实际依赖的工作包（依赖闭包检查：128 处跨包改动全部落在依赖之内，越界 0 处）；WP31 的终裁按数据模型 Entity 30 重写；WP14 改用契约的六个草稿操作与分页端点；上游零改动守卫与计划 I-7 对齐；规格 US13 叙述与 FR-115 对齐；补上 FR-031 分诊、超大规模导出的后台运行、覆盖率门槛与 1 秒时延断言的归属。
+**结论：ready**——没有 high、critical 或 medium 发现。与第二轮相比只有一处变化：第二轮的 A1（待用户确认的默认值）已由用户确认并写入规格的开放问题（审批超时、批量阈值、计划预览步骤数、放权参数、判断阈值、不做暗色主题），不再成立。
 
 | ID | Category | Severity | Location(s) | Summary | Recommendation |
 |----|----------|----------|-------------|---------|----------------|
-| A1 | ambiguity | MEDIUM | spec.md 遗留的开放问题（Q-02、Q-03、Q-04、Q-08）与 FR-107 | 几个默认值已写进规格并标「待用户确认」，但用户尚未确认：审批超时 15 分钟与最后两分钟 2 分钟；批量动作升 L3 的阈值 20 个对象；计划预览的步骤数阈值 8 步；放权的连续批准阈值 3 次、每次运行上限 5 次、可委托动作类 `export_delivery` 与 `delete_class`；判断自动生效的阈值（术语映射 0.8、生长建议 0.7、重复判断 0.9、审计 0.9、分诊 0.8，规划者取的起点）；是否做暗色主题（Q-02，默认不做）。实现按这些默认值进行不会分叉，所以不再阻塞。 | 请用户逐项确认或改数；确认后把「待用户确认」改为「已确认」。 |
 | T1 | terminology | LOW | spec.md 产品原则 5 与 NFR-002、plan.md「提案状态机」前的术语约定、tasks/WP*.md | 同一概念仍有多种叫法（停止时刻 / 截止时刻、批准者 / 批准人、surface / 界面区域 / 产物卡片）；已在规格与计划里加了同义说明，NFR-002 改为「事件流首事件」。各工作包提示里的用词没有逐一统一。 | 实现时按术语约定书写界面文案与代码标识；提示文件里的用词可在实现各包时顺手统一。 |
 
 **Coverage Summary Table:**
@@ -115,7 +108,7 @@ Mission `ontology-workbench-01M8K940` · 分支 `feature/ontology-workbench` · 
 | FR-104 批准、改一下、拒绝 | 是 | WP16, WP19, WP21 |  |
 | FR-105 从这里继续 | 是 | WP15, WP16, WP21 |  |
 | FR-106 数据已变化 | 是 | WP15, WP21 |  |
-| FR-107 计划预览 | 是 | WP16, WP19, WP22 | 「预计步骤多」的阈值默认 8 步，待用户确认（A1） |
+| FR-107 计划预览 | 是 | WP16, WP19, WP22 | 「预计步骤多」的阈值默认 8 步，用户已确认 |
 | FR-108 失败处理 | 是 | WP09, WP16, WP22 | 重试口径已与数据模型对齐 |
 | FR-109 成本条与预算 | 是 | WP11, WP17, WP28 |  |
 | FR-110 权限面板 | 是 | WP22, WP28 |  |
@@ -162,7 +155,7 @@ FR with owner: 77/77; NFR referenced: 12/12; C referenced: 9/10
 
 **Charter Alignment Issues:**
 
-- 没有与宪章规范性条款的冲突。指令 1（规格、计划、任务保持一致）在第一轮被 8 条 high 触及，本轮已消除；宪章例外 E-1 至 E-3 仍然准确（`python-multipart` 与 `pyshacl` 都已在仓库既有依赖组里）。
+- 没有与宪章规范性条款的冲突；宪章例外 E-1 至 E-3 仍然准确。
 
 **Unmapped Tasks:**
 
@@ -172,14 +165,11 @@ FR with owner: 77/77; NFR referenced: 12/12; C referenced: 9/10
 
 - Total Requirements: 77 条功能需求 + 12 条非功能需求（另有 10 条约束）
 - Total Tasks: 33 个工作包 / 186 个子任务
-- Coverage %: 功能需求 100%（77/77）；非功能需求 12/12 被引用且各有强制子任务（覆盖率门槛在 WP33，1 秒断言在 WP21、WP22）
-- Ambiguity Count: 1（A1，待用户确认的默认值）
+- Coverage %: 功能需求 100%（77/77）；非功能需求 12/12 被引用且各有强制子任务
+- Ambiguity Count: 0
 - Duplication Count: 0
 - Critical Issues Count: 0
 
 ### Next Actions
 
-结论是 ready，可以进入 `/spec-kitty.implement`。两件收尾的事：
-
-1. **A1**：请用户确认或修改那几个默认值（超时、阈值、放权参数、是否做暗色主题）；不确认也可以先开工，实现按默认值进行。
-2. **T1**（low）：实现各工作包时按术语约定统一用词。
+结论是 ready，可以进入 `/spec-kitty.implement`，从 WP01 开始。

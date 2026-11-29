@@ -306,10 +306,16 @@
 }
 
 /* Folded (retreat step 1): only the menu button remains; the rail keeps every module reachable. */
-.sidebar--collapsed {
+.sidebar--folded {
   width: auto;
 }
 
+.sidebar--folded .sidebar__list,
+.sidebar--folded .sidebar__heading {
+  display: none;
+}
+
+/* Open on a narrow screen: the page list floats as a drawer over the content. */
 .sidebar--drawer {
   position: fixed;
   top: 48px;
@@ -641,6 +647,16 @@
 @media (max-width: 979.98px) {
   .shell__body {
     grid-template-columns: auto auto minmax(0, 1fr);
+  }
+
+  /* The sidebar is folded here whatever React thinks yet; `.sidebar--drawer` is the exception. */
+  .sidebar:not(.sidebar--drawer) {
+    width: auto;
+  }
+
+  .sidebar:not(.sidebar--drawer) .sidebar__list,
+  .sidebar:not(.sidebar--drawer) .sidebar__heading {
+    display: none;
   }
 
   .side {

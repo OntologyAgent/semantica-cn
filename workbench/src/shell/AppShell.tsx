@@ -129,7 +129,7 @@ function Sidebar({
   const { t } = useTranslation();
   return (
     <nav
-      className={`sidebar${collapsed ? ' sidebar--collapsed' : ''}${drawer ? ' sidebar--drawer' : ''}`}
+      className={`sidebar${collapsed && !drawer ? ' sidebar--folded' : ''}${drawer ? ' sidebar--drawer' : ''}`}
       aria-label={t('nav.sidebarLabel')}
       id="sidebar"
     >
@@ -250,9 +250,17 @@ export function AppShell() {
   // Narrower than 980px the sidebar starts folded (the rail stays, with its
   // accessible names); the menu button opens it as a drawer. Wider, the person
   // may fold or unfold it (retreat step 1).
+  // Narrower than 980px the sidebar is folded by the stylesheet itself and the
+  // menu button opens it as a drawer (CSS keeps it folded even before React
+  // hears of a resize, so a live resize never flashes a wide sidebar). Wider,
+  // the person may fold or unfold it (retreat step 1).
   const narrow = useMediaQuery(NARROW);
-  const [open, setOpen] = useState<boolean | null>(null);
-  const collapsed = open === null ? narrow : !open;
+  const [folded, setFolded] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  useEffect(() => {
+    if (!narrow) setDrawer(false);
+  }, [narrow]);
+  const collapsed = narrow ? !drawer : folded;
   const devLinks = hash.startsWith('dev') || hash.startsWith('state=');
   return (
     <div className="shell">
@@ -268,8 +276,8 @@ export function AppShell() {
         <Sidebar
           current={pathname}
           collapsed={collapsed}
-          drawer={narrow && !collapsed}
-          onToggle={() => setOpen(collapsed)}
+          drawer={narrow && drawer}
+          onToggle={() => (narrow ? setDrawer((value) => !value) : setFolded((value) => !value))}
         />
         <main id="main" className="content" tabIndex={-1}>
           <ErrorBoundary>

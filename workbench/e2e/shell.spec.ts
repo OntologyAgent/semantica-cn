@@ -153,7 +153,7 @@ test('(g) at 768 and 375 there is no horizontal scroll and navigation stays reac
   await enterKey(page, '建模者', keys);
   for (const width of [768, 375]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(page.locator('.sidebar--collapsed')).toBeVisible();
+    await expect(page.locator('.sidebar--folded')).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `horizontal overflow at ${width}`).toBeLessThanOrEqual(0);
     // The title is fully inside the viewport.

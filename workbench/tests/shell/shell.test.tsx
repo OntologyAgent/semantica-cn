@@ -263,7 +263,7 @@ test('shell: under 980px the sidebar folds, the rail keeps every module by name,
     await mountShell(stub);
     assert.ok(document.querySelector('.sidebar__list'), 'wide: the page list is open');
     act(() => setMediaQuery(NARROW_QUERY, true));
-    await waitFor(() => assert.ok(document.querySelector('.sidebar--collapsed')));
+    await waitFor(() => assert.ok(document.querySelector('.sidebar--folded')));
     assert.equal(document.querySelector('.sidebar__list'), null, 'the page list is folded');
     assert.equal(document.querySelector('.sidebar--drawer'), null, 'nothing floats until asked');
     for (const route of routes) {
@@ -277,10 +277,16 @@ test('shell: under 980px the sidebar folds, the rail keeps every module by name,
     await waitFor(() => assert.equal(document.querySelector('.sidebar--drawer'), null, 'choosing a page closes the drawer'));
     assert.equal(h1s()[0].textContent, 'Projects');
 
+    // Back on a wide screen the drawer is gone and the person may fold or unfold (retreat step 1).
     act(() => setMediaQuery(NARROW_QUERY, false));
-    fireEvent.click(screen.getByRole('button', { name: 'Expand navigation' }));
-    await waitFor(() => assert.equal(document.querySelector('.sidebar--collapsed'), null));
+    await waitFor(() => assert.equal(document.querySelector('.sidebar--folded'), null));
     assert.ok(document.querySelector('.sidebar__list'));
+    assert.equal(document.querySelector('.sidebar--drawer'), null);
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
+    await waitFor(() => assert.ok(document.querySelector('.sidebar--folded')));
+    assert.equal(document.querySelector('.sidebar__list'), null);
+    fireEvent.click(screen.getByRole('button', { name: 'Expand navigation' }));
+    await waitFor(() => assert.ok(document.querySelector('.sidebar__list')));
   } finally {
     stub.restore();
     act(() => setMediaQuery(NARROW_QUERY, false));

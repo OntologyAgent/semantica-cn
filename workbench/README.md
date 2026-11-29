@@ -35,12 +35,17 @@ npm run build       # tsc -b && vite build → ../semantica/workbench/static/
 npm run check:i18n   # 两份语言资源键集完全相同、无空值，代码里用到的键都存在
 npx tsc -b           # 类型检查；写错的文案键名在这里失败
 npm run test:shell   # 单元测试（Node 内置 test runner + tsx + jsdom + testing-library）
-npm run e2e          # Playwright：构建产物 + 真实应用 + 临时工作区（先 npm run build）
-npm run test:a11y    # axe：页面 × 可直达状态 × 四档宽度，serious/critical 即失败
-python3 scripts/shoot.py shell --widths 1440,768,390   # 截图审查（输出到 screenshots/，不入库）
+npm run build && npm run e2e   # Playwright：构建产物 + 真实应用 + 临时工作区，三个浏览器
+npm run test:a11y    # axe：页面 × 可直达状态 × 四档宽度，serious/critical 即失败（同时跑测量断言）
+node scripts/measure.js / --widths 1440,768,375 --assert   # 视口、横向溢出、逐个可聚焦元素是否被遮挡、data-m 尺寸
+python3 scripts/shoot.py shell --widths 1440,768,390 --measure   # 截图审查（输出到 screenshots/，不入库）
 ```
 
-单元测试用 `tests/setup/**` 里的 `fetch` 桩与测试身份，不依赖后端。端到端启动真实应用到临时工作区，预置密钥由启动包装进程从应用的首次启动输出里取得，只在测试进程的内存里传递；测试结束后临时工作区被删除，报告与追踪文件里不出现密钥。
+单元测试用 `tests/setup/**` 里的 `fetch` 桩与测试身份，不依赖后端；文件用 `tests/shell/*.test.ts(x)` 的 glob 传给 Node（Node 24+ 把目录参数当成模块路径，不再递归找测试）。
+
+端到端与审查脚本都启动真实应用到临时工作区（`tests/setup/e2e-server.mjs`，`semantica-workbench --host 127.0.0.1 --port <固定端口> --no-browser --workspace <临时目录>`）。预置密钥只在应用首次启动时打印一次：包装进程从它的标准输出里读走，通过一个仅属主可读的 Unix 套接字交给测试进程，不落文件、不进 Playwright 的输出、报告与追踪（追踪、录像、失败截图都关着）。`reuseExistingServer: false`；结束时用 SIGTERM 让包装进程停掉应用并删除临时工作区。应用入口的查找顺序：环境变量 `SEMANTICA_WORKBENCH`、仓库根目录的 `.venv/bin/semantica-workbench`、`PATH`。
+
+`scripts/a11y-scan.mjs` 的矩阵（页面 × 可直达状态 × 宽度）写在该脚本的 `MATRIX` 里，后续工作包在那里追加自己的页面。
 
 ## 目录
 
@@ -54,8 +59,9 @@ src/api/**            带鉴权的接口客户端（唯一带 X-API-Key 的地�
 src/security/keys.ts   只存内存的密钥与本会话验证过的身份
 src/i18n/**            两份语言资源与初始化（键集对等 + 类型增强）
 src/styles/**          语义 token、基础样式、A2UI 主题映射
-tests/setup/**         DOM 引导、国际化、fetch 桩、端到端辅助
+tests/setup/**         DOM 引导、国际化、fetch 桩、媒体查询控制、真实应用启动与密钥中继、端到端辅助
 tests/shell/**         单元测试
 e2e/shell.spec.ts      端到端
-scripts/**             i18n 检查、尺寸测量、可访问性扫描、截图
+playwright.config.ts   webServer = 真实应用（经启动包装），三个浏览器项目
+scripts/**             i18n 检查、尺寸测量、可访问性扫描矩阵、截图（shoot.py 转调 shoot.mjs）
 ```

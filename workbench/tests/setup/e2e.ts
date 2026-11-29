@@ -132,10 +132,12 @@ export function watchPage(page: Page): PageWatch {
       const pageLevel = consoleErrors.filter((line) => !(line.location && failedUrls.has(line.location)));
       expect(pageLevel.map((line) => line.text), 'console errors').toEqual([]);
       // A request the application cancelled itself (leaving a page while it loads)
-      // is not a failure of the server; everything else must be declared expected.
+      // is not a failure of the server — Chromium says "net::ERR_ABORTED", WebKit
+      // "cancelled"; everything else must be declared expected.
+      const cancelled = (failure: { errorText?: string }) => /abort|cancel/i.test(failure.errorText ?? '');
       const unexpected = failedResponses.filter(
         (failure) =>
-          !failure.errorText?.includes('ABORTED') &&
+          !cancelled(failure) &&
           !allowFailed.some((allowed) => failure.url === `${BASE_URL}${allowed.path}` && failure.status === allowed.status),
       );
       expect(unexpected, 'failed requests').toEqual([]);

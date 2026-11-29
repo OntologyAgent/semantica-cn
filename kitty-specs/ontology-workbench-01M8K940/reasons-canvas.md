@@ -42,3 +42,8 @@
 - 2026-11-29 — WP01 — `uv.lock` 的差异不只是新增 `workbench` 组（那部分只有 10 行纯新增）：基线上的锁文件相对 `pyproject.toml` 本来就已过期（未改动前 `uv lock --check` 即失败），按 CI 钉死的 uv 0.13.7 重新生成时连带补上了其它依赖组早已声明的包与新的标记格式 — 理由：CI 的锁文件检查要求整体最新；`workbench` 组本身没有引入任何新的第三方包。
 - 2026-11-29 — WP01 — 归属清单之外的改动：删除 `kitty-ops/01M8K8PGS19YS38DY1YM7HDVQA.jsonl`（规划阶段由工具误提交的运行日志） — 理由：上游零改动守卫在真实树上立刻报出它；仓库此前也清理过同类文件（cfbc5ceb）。
 - 2026-11-29 — WP01 — 给后续工作包的接线约定（app.py 不再随工作包改动）：WP02 提供 `db.connection.open_workspace(settings)` 与 `close_workspace(settings)`；WP03 提供 `auth.bootstrap(settings)`、`auth.is_configured(settings) -> bool` 与 FastAPI 依赖 `auth.current_identity()` — 理由：接线点按名字惰性解析，模块未交付时安全跳过（身份则 fail-closed 返回 503）。
+- 2026-11-29 — WP01 — 重新生成的锁文件里有一处版本变化：`tomlkit 0.15.1 → 0.14.0`（上游锁过期后由解析器重新定版，不属于 `workbench` 组） — 理由：与上一条同一原因，补记评审指出的遗漏。
+- 2026-11-29 — WP01 — `test_packaging.py` 用文本检查代替 `uv lock --check`，也没有登记 `packaging` 标记 — 理由：测试不依赖外部工具版本，且登记标记要改 `pyproject.toml` 的 pytest 配置（超出 C-001 允许的三处改动）；锁文件的新鲜度由持续集成的 `uv lock --check` 负责。
+- 2026-11-29 — WP01 — 打包变异同时删掉清单行与包数据行：实测单独删任一行，源码包与 wheel 仍然齐全（setuptools 会把包数据文件带进源码包，清单行又喂给 wheel） — 理由：两行是互为冗余的保险，测试如实反映这一点。
+- 2026-11-29 — WP01 — 往 Starlette 的全局路径转换器表登记了名字 `nonapi`（仅接口模式与前端回退共用） — 理由：工作台只有一个应用，没有命名的归属问题；记录以便日后排查。
+- 2026-11-29 — WP01 — 上游零改动守卫的允许清单从 `kitty-specs/` 收紧为 `kitty-specs/ontology-workbench-01M8K940/` — 理由：与计划 I-7 一致（评审建议）。

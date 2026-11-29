@@ -27,7 +27,7 @@ history:
 - at: '2026-11-29T13:20:12Z'
   actor: system
   action: Prompt generated via /spec-kitty.tasks
-agent_profile: reviewer-renata
+agent_profile: python-pedro
 authoritative_surface: semantica/workbench/
 create_intent:
 - semantica/workbench/__init__.py
@@ -70,7 +70,7 @@ owned_files:
 - tests/workbench/guard/test_upstream_untouched.py
 - tests/workbench/guard/test_layering.py
 priority: P0
-role: reviewer
+role: implementer
 tags:
 - M0
 - backend-only
@@ -285,6 +285,7 @@ semantica-workbench --port 8765 --no-browser &   # 手动冒烟：curl -s localh
 - 2026-11-29T15:32:00Z – zcode – Started implementation in the lane-a worktree (profile python-pedro loaded; tests written before code for every subtask).
 - 2026-11-29T15:58:00Z – zcode – T001–T005 implemented; 52 tests green. Both guards proven on the real tree: a kernel import appended to app.py turned the layering guard red (reverted → green); the upstream-untouched guard caught a stray tool log (kitty-ops/…) which was removed in 65863389.
 - 2026-11-29T16:14:00Z – zcode – Quality gate: ruff diff-scoped check: 0 issues, exit 0; black/isort/flake8 clean; mypy clean (15 files); pytest tests/workbench: 52 passed; smoke on the real server (API-only 503 with build hint, Host/Origin spoof → 403, CSP present); clean venv install of [workbench] + `semantica-workbench --help` OK; `uv lock --check` passes with the CI-pinned uv 0.13.7; requirements-ci.txt freshness unchanged. Supply-chain check for the new extra: fastapi/starlette/uvicorn are already in the repo's dependency set and lock (PyPI only, no lifecycle scripts, versions unchanged). Deviations recorded in reasons-canvas.md. Implementation complete, ready for review.
+- 2026-11-29T16:40:00Z – zcode – Review cycle 1 returned four blocking findings (feedback file review-feedback-1.md). All fixed in 5a8763b0: framework 404/405 now use the error envelope (handler on starlette's base class, body assertions added); SEMANTICA_WORKBENCH_ROOT honoured by the entry point again (regression test); conftest gains the autouse env-isolation fixture and subprocess restart helpers (child_env/start_child/wait_for_line); dead workspace_file replaced by a used helper. Non-blocking findings applied: websocket scopes checked too, 403 carries CSP/nosniff, strict Host parsing + duplicate-header rejection, probe without redirects and robust to non-HTTP replies, proxy_headers=False, no browser in API-only mode, narrow ImportError handling, static-root files served before SPA fallback, JSON charset=utf-8, CSP literal pinned in tests, _builder residue removed, allow-list narrowed to the mission directory, docstrings. Deviations recorded in reasons-canvas.md (tomlkit pin, text lock check, packaging redundancy). Quality gate: ruff diff-scoped check: 0 issues, exit 0; black/isort/flake8/mypy clean; pytest tests/workbench: 77 passed; real-server smoke confirmed the envelopes and headers. Ready for review (cycle 2).
 
 ---
 

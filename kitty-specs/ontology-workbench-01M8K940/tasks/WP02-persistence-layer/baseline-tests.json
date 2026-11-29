@@ -1,0 +1,19 @@
+{
+  "wp_id": "WP02",
+  "captured_at": "2026-11-29T17:40:06Z",
+  "base_branch": "feature/ontology-workbench",
+  "base_commit": "7cd9691b0bf7f436ec9b622ad8c7d31fa5ff9147",
+  "test_runner": "pytest",
+  "total": 1,
+  "passed": 0,
+  "failed": 1,
+  "skipped": 0,
+  "failures": [
+    {
+      "test": "tests.parse.test_image_parser.TestImageParserLimits.test_opening_leaves_global_warning_filters_alone",
+      "error": "ModuleNotFoundError: No module named 'torchvision'",
+      "file": "unknown:?"
+    }
+  ],
+  "source_identity": "GateCoverageScopeSource/junit_xml"
+}

@@ -47,3 +47,11 @@
 - 2026-11-29 — WP01 — 打包变异同时删掉清单行与包数据行：实测单独删任一行，源码包与 wheel 仍然齐全（setuptools 会把包数据文件带进源码包，清单行又喂给 wheel） — 理由：两行是互为冗余的保险，测试如实反映这一点。
 - 2026-11-29 — WP01 — 往 Starlette 的全局路径转换器表登记了名字 `nonapi`（仅接口模式与前端回退共用） — 理由：工作台只有一个应用，没有命名的归属问题；记录以便日后排查。
 - 2026-11-29 — WP01 — 上游零改动守卫的允许清单从 `kitty-specs/` 收紧为 `kitty-specs/ontology-workbench-01M8K940/` — 理由：与计划 I-7 一致（评审建议）。
+- 2026-11-29 — WP02 — 工作区多了一个 `tmp/` 目录（工件写入的临时文件，打开工作区时清空） — 理由：原子写入需要同一文件系统上的临时文件；计划的「工作区布局」段落只列了 `workspace.db`、`artifacts/`、`sources/`，在此补记而不回改计划。
+- 2026-11-29 — WP02 — 连接以 `check_same_thread=False` 打开 — 理由：FastAPI 依赖在线程池线程之间交接连接；一个连接在同一时刻仍只属于一个逻辑工作单元（模块文档已写明）。
+- 2026-11-29 — WP02 — FastAPI 依赖 `get_connection` 放在 `db/connection.py`，不在 `app.py` — 理由：WP01 已把 `app.py` 定为「不随工作包改动」的接线点；依赖与工作区同模块，应用层只通过 `app.state.workbench` 取用。
+- 2026-11-29 — WP02 — 钩子约定补充：除 `open_workspace(settings)`、`close_workspace(settings)` 外，同一模块还提供 `current_workspace(root)`，`app.py` 用它填 `app.state.workbench`；WP01 钩子测试里的假模块按真实模块的表面对齐 — 理由：应用层需要拿到工作区对象；WP01 该测试的意图（投递即调用）不变，并多断言了一项。
+- 2026-11-29 — WP02 — 首版模式建了 34 张表（任务卡写 Entity 1–30；数据模型在补救轮加到 31，`view_states` 即 Entity 31，另有 `event_counters`），迁移器自建 `schema_migrations` — 理由：以 `data-model.md` 为准。
+- 2026-11-29 — WP02 — 仓储多了一个共享的行转换助手 `_many`；`Connection.execute/executemany/executescript` 的参数改为仅位置参数 — 理由：去掉 6 处 `type: ignore`，新增模块以零忽略通过 mypy。
+- 2026-11-29 — WP02 — 下限版本的验证方式与任务卡设想不同：本机 CPython 3.13 的 `_sqlite3` 静态链接 SQLite 3.47.1，测试进程里加载不了旧库；改为编译官方 3.24.0 合并包，用其命令行壳执行迁移测试的全部 SQL（55 条建表语句、21 条唯一性、8 条只追加语句） — 理由：任务卡要求「在最低支持版本上各跑一次」；下限按实际用到的特性定为 3.24.0（UPSERT）加 JSON1。
+- 2026-11-29 — WP02 — 变异验证发现并修正两处恒真断言（一条唯一性用例漏列报的是 NOT NULL，两处主键没有用例） — 理由：任务卡要求每条保证配变异验证；记录以免后续工作包照抄旧写法。

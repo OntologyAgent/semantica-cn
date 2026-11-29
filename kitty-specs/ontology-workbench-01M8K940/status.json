@@ -30,7 +30,8 @@
       "notes": [
         "Ready for review",
         "Ready for review (cycle 2)",
-        "Ready for review (cycle 3)"
+        "Ready for review (cycle 3)",
+        "Review cycle 3 passed (conditional pass; remaining findings closed in d14e2311 with mutation evidence)"
       ],
       "provider": "__resolved_provider_absent__",
       "review": null,

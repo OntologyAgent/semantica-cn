@@ -53,6 +53,11 @@ CONTENT_SECURITY_POLICY = "; ".join(
     ]
 )
 JSON_MEDIA_TYPE = "application/json; charset=utf-8"  # contract: 内容类型
+#: Set on responses that bypass LocalOnlyMiddleware (unhandled 500s).
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Content-Type-Options": "nosniff",
+}
 
 #: Startup/shutdown hooks delivered by later work packages. They are resolved by
 #: name so that this file never changes while the mission progresses (WP01 T002).
@@ -107,6 +112,12 @@ def error_response(
         headers=dict(headers) if headers else None,
         media_type=JSON_MEDIA_TYPE,
     )
+
+
+class CharsetJSONResponse(JSONResponse):
+    """JSON with the content type the contract requires (``charset=utf-8``)."""
+
+    media_type = JSON_MEDIA_TYPE
 
 
 class ApiError(HTTPException):
@@ -171,7 +182,14 @@ def install_error_handlers(app: FastAPI) -> None:
     async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
         # The message is generic on purpose: internals never leak to the client.
         logger.exception("unhandled error on %s %s", request.method, request.url.path)
-        return error_response(500, "INTERNAL_ERROR", "服务端错误")
+        # Produced by the outer ServerErrorMiddleware, outside LocalOnlyMiddleware,
+        # so the policy headers are set here explicitly.
+        return error_response(
+            500,
+            "INTERNAL_ERROR",
+            "服务端错误",
+            headers=SECURITY_HEADERS,
+        )
 
 
 # --------------------------------------------------------------------------- local only
@@ -247,7 +265,8 @@ class LocalOnlyMiddleware:
 
     Pure ASGI (no ``BaseHTTPMiddleware``) so it also wraps static files, the
     event streams and any WebSocket route added by later work packages. Every
-    HTTP response — including the rejections raised here — carries the policy.
+    HTTP response carries the policy: application responses and the rejections
+    raised here via this wrapper, unhandled 500s via the error handler.
     Rejections are not audited: the request has not been authenticated yet
     (plan I-6).
     """
@@ -406,9 +425,13 @@ def _serve_pages(app: FastAPI, frontend_dir: Path) -> None:
     async def spa_fallback(path: str) -> FileResponse:
         # A real file at the static root (favicon, robots…) is served as is;
         # anything else is a deep link (e.g. /runs/<id>) for the frontend router.
-        candidate = (root / path).resolve()
-        if root in candidate.parents and candidate.is_file():
-            return no_cache(candidate)
+        try:
+            candidate = (root / path).resolve()
+            if root in candidate.parents and candidate.is_file():
+                return no_cache(candidate)
+        except (OSError, ValueError):
+            # NUL bytes, overlong names: a bad URL is a deep link, never an error.
+            pass
         return no_cache(index)
 
     app.add_api_route("/", index_page, methods=["GET"], include_in_schema=False)
@@ -455,6 +478,7 @@ def create_app(
         redoc_url=None,
         openapi_url=None,
         lifespan=_lifespan,
+        default_response_class=CharsetJSONResponse,
     )
     app.state.settings = settings
     app.state.frontend_dir = frontend_dir or default_frontend_dir()

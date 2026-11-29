@@ -10,11 +10,10 @@ import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 from typing import cast
 
 import pytest
-from click.testing import CliRunner
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -107,6 +106,10 @@ def test_health_works_without_frontend_and_without_later_packages(
     ), "WP03 is not delivered yet: fail closed, do not pretend"
     assert body["frontend_present"] is False
     assert body["decision_model"] is False, "the test settings point at a closed port"
+    health = client.get("/api/health")
+    assert health.headers["content-type"] == "application/json; charset=utf-8"
+    assert "access-control-allow-origin" not in health.headers
+    assert "access-control-allow-origin" not in client.get("/").headers
 
 
 def test_pages_answer_503_with_build_instructions_in_api_only_mode(
@@ -166,10 +169,19 @@ def test_frontend_mode_serves_pages_and_keeps_api_routes(
         assert "root:" not in traversal.text
         assert _json(client.get("/api/health"))["frontend_present"] is True
         missing = client.get("/assets/missing.js")
-        assert missing.status_code == 404 and "error" in _json(missing)
+        assert missing.status_code == 404
+        assert _json(missing)["error"]["code"] == "NOT_FOUND"
         assert (
             client.get("/api/nope").status_code == 404
         ), "no SPA fall-through for /api"
+        for bad in (
+            "/%00",
+            "/nested%00/x.txt",
+            "/" + "a" * 300,
+            "/" + "b" * 200 + "/" + "c" * 200,
+        ):
+            fallback = client.get(bad)
+            assert fallback.status_code == 200 and "workbench" in fallback.text, bad
 
 
 # --------------------------------------------------------------------------- local only
@@ -363,6 +375,8 @@ def test_error_envelope_for_http_validation_and_unhandled_errors(
     assert unvalidated["code"] == "VALIDATION_ERROR"
     assert unvalidated["details"]["errors"][0]["loc"] == ["query", "q"]
     crashed = client.get("/api/__boom")
+    assert crashed.headers["content-security-policy"] == PINNED_CSP
+    assert crashed.headers["x-content-type-options"] == "nosniff"
     assert (
         crashed.status_code == 500
         and _json(crashed)["error"]["code"] == "INTERNAL_ERROR"
@@ -515,39 +529,3 @@ def test_decision_model_probe_only_trusts_a_healthy_endpoint(
             assert _json(client.get("/api/health"))["decision_model"] is True
     finally:
         server.shutdown()
-
-
-def test_cli_reports_api_only_mode_and_serves(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from semantica.workbench import cli
-
-    events: list[str] = []
-    fake_uvicorn = SimpleNamespace(run=lambda *args, **kwargs: events.append("served"))
-    monkeypatch.setattr(cli, "web_stack", lambda: (object(), fake_uvicorn))
-    monkeypatch.setattr(
-        cli.webbrowser, "open", lambda url: events.append(f"opened {url}")
-    )
-    result = CliRunner().invoke(cli.main, ["--workspace", str(tmp_path)])
-    assert result.exit_code == 0, result.output
-    assert cli.BUILD_HINT.splitlines()[0] in result.output
-    assert events[-1] == "served", "uvicorn.run must be called with the app"
-    assert not any(
-        e.startswith("opened") for e in events
-    ), "nothing to open without pages"
-
-
-def test_cli_passes_hardening_options_to_the_server(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from semantica.workbench import cli
-
-    seen: list[dict] = []
-    fake_uvicorn = SimpleNamespace(run=lambda app, **kw: seen.append(kw))
-    monkeypatch.setattr(cli, "web_stack", lambda: (object(), fake_uvicorn))
-    result = CliRunner().invoke(
-        cli.main, ["--workspace", str(tmp_path), "--no-browser"]
-    )
-    assert result.exit_code == 0, result.output
-    assert seen[-1]["proxy_headers"] is False
-    assert seen[-1]["host"] == "127.0.0.1"

@@ -15,6 +15,7 @@ import os
 import socket
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -25,9 +26,6 @@ from semantica.workbench.settings import ENV_PREFIX, Settings
 
 if TYPE_CHECKING:  # pragma: no cover
     from fastapi.testclient import TestClient
-
-#: Skipping (not failing) keeps the rest of the suite runnable without the extra.
-testclient = pytest.importorskip("fastapi.testclient")
 
 # tests/workbench/<this file> -> workbench -> tests -> repository root
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -71,7 +69,12 @@ def settings(workspace_root: Path) -> Settings:
 
 @pytest.fixture
 def client_factory(settings: Settings) -> Callable[..., TestClient]:
-    """Build a TestClient against the real ``create_app`` on a loopback base URL."""
+    """Build a TestClient against the real ``create_app`` on a loopback base URL.
+
+    Skips (never fails) the tests that need the web stack when the optional
+    ``workbench`` extra is absent; the standard-library-only guard tests still run.
+    """
+    testclient = pytest.importorskip("fastapi.testclient")
     from semantica.workbench.app import create_app
 
     def factory(
@@ -118,22 +121,41 @@ def start_child(script: str, *args: str) -> subprocess.Popen[str]:
 def wait_for_line(
     proc: subprocess.Popen[str], needle: str, timeout: float = 60.0
 ) -> str:
-    """Return the first stdout line containing ``needle``; fail loudly otherwise."""
+    """Return the first stdout line containing ``needle``; fail loudly otherwise.
+
+    stderr is drained concurrently so a chatty child cannot block on a full pipe.
+    """
     import threading
 
     found: list[str] = []
+    errors: list[str] = []
+    stop = threading.Event()
 
-    def reader() -> None:
-        for line in proc.stdout:  # type: ignore[union-attr]
+    def read_stdout() -> None:
+        assert proc.stdout is not None
+        for line in proc.stdout:
             if needle in line:
                 found.append(line)
+                stop.set()
                 return
 
-    thread = threading.Thread(target=reader, daemon=True)
-    thread.start()
-    thread.join(timeout)
+    def drain_stderr() -> None:
+        assert proc.stderr is not None
+        while not stop.is_set():
+            chunk = proc.stderr.read(4096)
+            if not chunk:
+                return
+            errors.append(chunk)
+
+    threading.Thread(target=read_stdout, daemon=True).start()
+    threading.Thread(target=drain_stderr, daemon=True).start()
+    deadline = time.monotonic() + timeout
+    while not found and time.monotonic() < deadline:
+        time.sleep(0.02)
+    stop.set()
     if not found:
         proc.kill()
-        rest = proc.stderr.read() if proc.stderr else ""
-        raise AssertionError(f"child never printed {needle!r}; stderr:\n{rest[-2000:]}")
+        raise AssertionError(
+            f"child never printed {needle!r}; stderr:\n{''.join(errors)[-2000:]}"
+        )
     return found[0]

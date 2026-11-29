@@ -354,7 +354,8 @@ semantica-worker = "semantica.worker:main"
 semantica-explorer = "semantica.explorer:main"
 semantica-mcp = "semantica.mcp_server:main"
 # Ontology modeling workbench (new sub-package semantica/workbench + sibling workbench/
-# frontend). Needs the optional `workbench` extra; runs API-only without it.
+# frontend). Needs the optional `workbench` extra; without it the entry exits
+# with code 1 and prints an install hint.
 semantica-workbench = "semantica.workbench.cli:main"
 
 # ---------------- TOOLING ----------------

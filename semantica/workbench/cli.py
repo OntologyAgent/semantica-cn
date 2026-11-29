@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 import webbrowser
 from pathlib import Path
-from typing import Any
+from types import ModuleType
 
 import click
 
@@ -34,7 +34,7 @@ BUILD_HINT = "\n".join(
 _WEB_MODULES = frozenset({"fastapi", "starlette", "uvicorn"})
 
 
-def web_stack() -> tuple[Any, Any] | None:
+def web_stack() -> tuple[ModuleType, ModuleType] | None:
     """Return ``(fastapi, uvicorn)``, or ``None`` when the extra is not installed.
 
     Only a missing web package means "extra not installed"; any other import

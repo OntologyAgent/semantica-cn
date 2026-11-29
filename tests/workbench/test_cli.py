@@ -9,13 +9,14 @@ import sys
 import time
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import click
 import pytest
 from click.testing import CliRunner
 from fastapi import FastAPI
 
-from semantica.workbench import settings as settings_module
 from semantica.workbench.cli import main
 from semantica.workbench.settings import (
     DEFAULT_PORT,
@@ -113,12 +114,7 @@ def test_non_loopback_bind_is_refused_before_serving(
 
 
 # --------------------------------------------------------------------------- settings
-def test_defaults_come_from_defaults_then_file_then_env(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    for name in list(os.environ):
-        if name.startswith(settings_module.ENV_PREFIX):
-            monkeypatch.delenv(name)
+def test_defaults_come_from_defaults_then_file_then_env(tmp_path: Path) -> None:
     (tmp_path / "workspace.yaml").write_text(
         "port: 9000\ncurrency: USD\npricing:\n  demo-model:\n"
         '    input: "1.5"\n    output: "2"\n',
@@ -234,3 +230,73 @@ def test_web_stack_only_swallows_a_missing_web_package(
     monkeypatch.setitem(sys.modules, "uvicorn", None)
     monkeypatch.setattr(builtins, "__import__", real_import)
     assert cli.web_stack() is None, "a missing uvicorn means the extra is not installed"
+
+
+class _SyncTimer:
+    """Runs the browser opener immediately: no assertion may race a 1-second timer."""
+
+    instances: list[_SyncTimer] = []
+
+    def __init__(self, interval: float, function: object, args: tuple = ()) -> None:
+        self.function, self.args = function, args
+        _SyncTimer.instances.append(self)
+
+    daemon = False
+
+    def start(self) -> None:
+        self.function(*self.args)  # type: ignore[operator]
+
+
+def _run_main(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *args: str
+) -> tuple[click.testing.Result, list[dict]]:
+    """Invoke the entry point without a server.
+
+    Returns:
+        The click result (stdout/stderr captured) and what the stubs recorded:
+        uvicorn.run's keyword arguments plus any ``{"opened": url}``.
+    """
+    from semantica.workbench import cli
+
+    seen: list[dict] = []
+    fake_uvicorn = SimpleNamespace(run=lambda a, **kw: seen.append(kw))
+    monkeypatch.setattr(cli, "web_stack", lambda: (object(), fake_uvicorn))
+    monkeypatch.setattr(cli.threading, "Timer", _SyncTimer)
+    monkeypatch.setattr(
+        cli.webbrowser, "open", lambda url: seen.append({"opened": url})
+    )
+    result = CliRunner().invoke(cli.main, ["--workspace", str(tmp_path), *args])
+    assert result.exit_code == 0, result.output
+    return result, seen
+
+
+def _opened(seen: list[dict]) -> bool:
+    return any("opened" in event for event in seen)
+
+
+def test_api_only_mode_reports_how_to_build_and_opens_no_browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from semantica.workbench import cli
+
+    monkeypatch.setattr(
+        "semantica.workbench.app.frontend_available", lambda *a, **k: False
+    )
+    result, _ = _run_main(monkeypatch, tmp_path, "--no-browser")
+    assert cli.BUILD_HINT.splitlines()[0] in result.output
+    result, seen = _run_main(monkeypatch, tmp_path)
+    assert not _opened(seen), "nothing to open without pages"
+    assert "proxy_headers" in seen[-1] and seen[-1]["proxy_headers"] is False
+    assert seen[-1]["host"] == "127.0.0.1"
+
+
+def test_browser_opens_only_with_pages_and_without_no_browser(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "semantica.workbench.app.frontend_available", lambda *a, **k: True
+    )
+    _, seen = _run_main(monkeypatch, tmp_path)
+    assert _opened(seen) and seen[0] == {"opened": "http://127.0.0.1:8765"}
+    _, seen = _run_main(monkeypatch, tmp_path, "--no-browser")
+    assert not _opened(seen)

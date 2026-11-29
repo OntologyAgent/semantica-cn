@@ -15,7 +15,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -76,16 +75,9 @@ class Settings:
     chat_model: Mapping[str, str] = field(default_factory=dict)
     open_browser: bool = True
 
-    def __post_init__(self) -> None:
-        # Frozen on the outside too: the mapping fields are made read-only proxies.
-        object.__setattr__(
-            self,
-            "pricing",
-            MappingProxyType(
-                {k: MappingProxyType(dict(v)) for k, v in self.pricing.items()}
-            ),
-        )
-        object.__setattr__(self, "chat_model", MappingProxyType(dict(self.chat_model)))
+    # The two mapping fields are meant to be read-only. They stay plain dicts
+    # (not MappingProxyType) so that Settings can be deep-copied, pickled and
+    # passed to child processes by later work packages.
 
     @property
     def source_roots(self) -> tuple[Path, ...]:
@@ -127,8 +119,8 @@ def workspace_file(root: Path) -> Path:
 
 def _root(env: Mapping[str, str], overrides: Mapping[str, Any]) -> Path:
     # CLI flags arrive as None when unused; only a real value outranks the env.
-    raw = overrides.get("root") or env.get(ROOT_ENV)
-    if raw is None or raw == "":
+    raw = str(overrides.get("root") or env.get(ROOT_ENV) or "").strip()
+    if not raw:
         return DEFAULT_ROOT.expanduser()
     return Path(raw).expanduser()
 

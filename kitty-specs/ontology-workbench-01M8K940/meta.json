@@ -10,5 +10,7 @@
   "purpose_tldr": "ontology workbench",
   "slug": "ontology-workbench-01M8K940",
   "target_branch": "feature/ontology-workbench",
-  "topology": "single_branch"
+  "topology": "single_branch",
+  "vcs": "git",
+  "vcs_locked_at": "2026-11-29T15:06:29.920527+00:00"
 }

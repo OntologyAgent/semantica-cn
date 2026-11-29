@@ -13,6 +13,9 @@ requirement_refs:
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
+base_branch: kitty/mission-ontology-workbench-01M8K940
+base_commit: 0734e0442b447e62763c3cbe55150396cd297a22
+created_at: '2026-11-29T15:06:32.539546+00:00'
 subtasks:
 - T001
 - T002

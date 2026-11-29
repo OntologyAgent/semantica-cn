@@ -55,3 +55,9 @@
 - 2026-11-29 — WP02 — 仓储多了一个共享的行转换助手 `_many`；`Connection.execute/executemany/executescript` 的参数改为仅位置参数 — 理由：去掉 6 处 `type: ignore`，新增模块以零忽略通过 mypy。
 - 2026-11-29 — WP02 — 下限版本的验证方式与任务卡设想不同：本机 CPython 3.13 的 `_sqlite3` 静态链接 SQLite 3.47.1，测试进程里加载不了旧库；改为编译官方 3.24.0 合并包，用其命令行壳执行迁移测试的全部 SQL（55 条建表语句、21 条唯一性、8 条只追加语句） — 理由：任务卡要求「在最低支持版本上各跑一次」；下限按实际用到的特性定为 3.24.0（UPSERT）加 JSON1。
 - 2026-11-29 — WP02 — 变异验证发现并修正两处恒真断言（一条唯一性用例漏列报的是 NOT NULL，两处主键没有用例） — 理由：任务卡要求每条保证配变异验证；记录以免后续工作包照抄旧写法。
+- 2026-11-29 — WP02（评审第 1 轮）— 模式加固：每个文本主键显式 `NOT NULL`；整数列的 `CHECK` 一律钉 `typeof(col) = 'integer'`（原先三个可空的步骤序号列没有任何检查）；`content_hash`、`fingerprint`、`entry_hash` 钉 64 位小写十六进制；`run_steps.seq >= 1`；`delegation_grants.per_run_cap >= 0`（原为 `>= 1`，比数据模型严） — 理由：SQLite 行表的非整数主键不隐含 `NOT NULL`、`CHECK (length(x))` 对 NULL 恒真、文本排在一切数字之上（`'abc' >= 1` 为真）；模式在本包被接受后不再可改，只能现在补。
+- 2026-11-29 — WP02（评审第 1 轮）— 连接的写保护改成「只放行读」：`SELECT`、`VALUES`、`EXPLAIN` 与查询型 `PRAGMA` 之外一律要在 `immediate()` 内，游标同样受管，赋值型 `PRAGMA`、DDL、`WITH … DELETE` 与任何非立即的 `BEGIN` 都算写；连接设置用的三条 `PRAGMA` 走私有旁路 — 理由：按前缀识别写语句可以被游标、前导注释、CTE、DDL 与赋值型 `PRAGMA` 绕过（评审实测）。
+- 2026-11-29 — WP02（评审第 1 轮）— `Repository._require_tx` 只认 `immediate()` 打开的立即事务（连接上的标志位），`BEGIN DEFERRED`、裸 `BEGIN`、`SAVEPOINT` 不算 — 理由：这一层承诺的是写锁，不是「SQLite 认为有事务」。
+- 2026-11-29 — WP02（评审第 1 轮）— `app.py` 的改动超出任务卡允许的 5 行：取工作区的辅助函数、生命周期里把它挂到 `app.state.workbench`、关机时清掉 — 理由：钩子只拿到 settings，应用层需要工作区对象；关机后不得再有请求打开连接。评审同时要求 WP01 的钩子测试按真实模块表面对齐（已在首轮记录）。
+- 2026-11-29 — WP02（评审第 1 轮）— 删除 `IdentityRepository.find_by_key_hash` — 理由：每个身份有自己的盐，按哈希值查找永远命中不了；留在那里只会让 WP03 在死方法上搭东西（评审提醒）。
+- 2026-11-29 — WP02（评审第 1 轮）— `view_states` 按 `data-model.md` Entity 31 的完整列建表，任务卡只列了最小列集并写了「待 WP24 补列」 — 理由：数据模型在补救轮更新，以它为准，后续不再需要补列。工作区的 `tmp/` 目录名由本包定（文档只规定了 `artifacts/` 与 `sources/`），且不得是符号链接。

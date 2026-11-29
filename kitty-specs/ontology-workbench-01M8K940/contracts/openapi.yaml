@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Semantica-cn 本体建模工作台 API
-  version: 0.5.0-draft
+  version: 0.5.1-draft
   description: >-
     草案契约（经三轮对抗性挑战与按 ai-admin-ui 任务台模型的人在环上返工）
     身份只由 X-API-Key 确定；风险级别由服务端按策略文件判定；审批类端点不经模型。
@@ -1104,6 +1104,15 @@ paths:
       responses:
         "200": { description: OK }
         "409": { $ref: "#/components/responses/Conflict" }
+  /projects/{project_id}/unarchive:
+    post:
+      tags: [projects]
+      summary: 恢复归档（L1，可逆）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/NotFound" }
   /projects/{project_id}/sources/upload:
     post:
       tags: [sources]
@@ -1127,7 +1136,7 @@ paths:
   /projects/{project_id}/terms:
     get:
       tags: [terms]
-      summary: "术语映射列表（人工条目在前；每条带 origin: manual 或 auto）"
+      summary: "术语映射列表（人工条目在前；每条带 origin: human 或 auto）"
       parameters:
         - $ref: "#/components/parameters/ProjectId"
         - { name: kind, in: query, schema: { type: string, enum: [class, relation, field] } }
@@ -1588,7 +1597,7 @@ components:
         origin: { type: string, enum: [human, auto] }
     RunKind:
       type: string
-      enum: [generate, import, grow, quality, shacl_validate, competency_check, dual_model, chat_turn, page_task]
+      enum: [generate, import, grow, quality, shacl_validate, competency_check, dual_model, chat_turn, page_task, export]
     RunStatus:
       type: string
       description: 运行可暂停（waiting_approval、paused）并从这里继续；见 plan.md §运行状态机
@@ -1973,7 +1982,7 @@ components:
       properties:
         seq: { type: integer }
         project_id: { type: [string, "null"] }
-        actor_id: { type: string, description: 只有已认证身份（或系统身份）的操作能产生审计行 }
+        actor_id: { type: [string, "null"], description: 已认证身份的操作者；系统触发的行（策略加载、截止扫描、运行引擎执行）为空，actor 记在 detail 里 }
         action: { type: string }
         object_type: { type: string }
         object_id: { type: string }

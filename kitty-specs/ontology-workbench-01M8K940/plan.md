@@ -141,7 +141,8 @@ semantica/workbench/                    # 后端：新包（被 packages.find �
 ├── usage.py                            # 用量与费用记录（每次尝试一行：步数、耗时、token、费用）与预算检查
 ├── services/run_engine/scanner.py      # 超时、无进展与截止时刻的扫描器（重启后重排）
 ├── db/
-│   ├── connection.py                   # sqlite3 连接、WAL、显式立即事务助手
+│   ├── connection.py                   # sqlite3 连接、WAL、显式立即事务助手；open_workspace() 启动接线点
+│   ├── ids.py, hashing.py               # ULID 与规范 JSON / SHA-256（全仓库唯一一处）
 │   ├── migrations.py                   # 极简迁移器（schema_migrations 表 + 顺序 SQL）
 │   └── migrations/001_init.sql         # 首个模式：含审计表的哈希链与拒绝改写的触发器、事件计数器表
 ├── repositories/                       # 每个聚合一个仓储（含 terms、event_log）；审计仓储只增不改
@@ -162,10 +163,11 @@ semantica/workbench/                    # 后端：新包（被 packages.find �
 │   ├── explorer_graph.py                # 已发布快照 → ContextGraph JSON（Explorer 深链用；以 ContextGraph.save_to_file 的输出为准）
 │   ├── quality.py, diff.py, grow.py    # 质量门 + 自有断言、确定性差异、生长建议
 │   ├── export.py, shacl.py, align.py   # 导出视图、导出与往返核对、校验、对齐与词表
-│   ├── llm.py                          # 对话模型的封装（显式 provider/model，可注入假实现）
+│   ├── text_generate.py                # 文本驱动生成的内核调用
+│   ├── llm.py                          # 对话模型的封装（显式 provider/model，可注入假实现；每次调用带出用量）
 │   └── decision.py                    # 本地决策模型客户端（/v1/systemone：选择题/是否题/打分题；默认 think_mode=never；超时与降级）
-├── services/                           # 用例：project、source、draft、generation、quality、proposal、approval、publish、export、run_engine、thread、inpage、delegation、budget
-├── agent/
+├── services/                           # 用例（每个聚合一个模块）：project、source、snapshot、generation、quality、export、draft、ingest、shacl、capability、audit、proposal、approval、publish、execution、usage、budget、thread、queue、stream、run_events、replay、judgment、inpage、view_state、delegation、permissions、modeling_governance、requirements、alignment、delivery、growth、versioning、templates、findings、summary、handoff、text_generation；运行引擎是子包 run_engine/（engine、steps、hooks、recovery、scanner、worker、compose、suspension、wake、replan、handoff、budget_gate）
+├── agent/                             # 另有 intent.py（输入分流）、term_suggest.py（术语建议）、scripted.py（无模型脚本化助手）
 │   ├── tools.py                        # 工具注册表：只引用动作名；只接受标识符
 │   ├── planner.py                      # 计划预览：目标、预计步骤、工具（标出需批准）、影响范围、估计值
 │   ├── orchestrator.py                 # 编排循环：逐步执行，遇 L2/L3 步骤交给运行引擎暂停；恢复后从游标继续；改一下则重新计划
@@ -177,9 +179,11 @@ semantica/workbench/                    # 后端：新包（被 packages.find �
 │   ├── catalog.json                    # 领域目录 + 领域文案（id → {en, zh}）：前后端共用的唯一事实源
 │   ├── builder.py, compile.py          # 协议消息构建；卡片计划 → 协议消息
 │   └── consistency.py                  # 目录 ↔ 实现一致性；金标消息样本导出
-├── routes/                             # projects、sources、draft、quality、proposals、exports、runs、threads、inpage、governance、events、meta
+├── routes/                             # 按资源一个模块、自动发现：meta、identity、a2ui、projects、sources、snapshots、quality、exports、draft、terms、runs、run_control、plans、events、artifacts、queue、replay、usage、decisions、threads、inpage、proposals、ingest、shacl、capabilities、audit、versions、growth、governance、modeling_governance、delivery、templates、findings、summary、explorer、text_generation
 ├── policy/risk_policy.default.yaml     # 默认风险策略（人工编辑的文件；加载与变更写审计）
 ├── policy/stage_maps/*.yaml            # 外部方法论阶段 → 内置 9 步的映射
+├── tools/export_replay.py              # 回放夹具导出脚本（测试中调用）
+├── mcp/                                 # MCP 出口：手写 stdio JSON-RPC，沿用仓库既有线协议，不引入 SDK
 └── static/                             # 前端构建产物（包内目录，构建生成、不入库）
 
 workbench/                              # 前端：新目录，与 explorer/ 平级
@@ -291,6 +295,8 @@ flowchart LR
 
 
 ### 提案状态机
+
+术语约定：「截止时刻」与规格里的「停止时刻」同指 `deadline_at`；「批准人」与「批准者」同义；「surface」「界面区域」「产物卡片」的关系见规格产品原则 5。
 
 ```mermaid
 stateDiagram-v2
@@ -632,7 +638,7 @@ sequenceDiagram
 
 - **Purpose**: 拥有运行的状态：持久化的计划与游标、在 L2/L3 步骤之前暂停、凭一次性执行授权执行并继续、改一下后重新计划、重试策略、安全点停止、无进展与预算暂停、按恢复表处理重启与中断（含效果探测）、超时与无进展扫描器。
 - **Relevant requirements**: FR-103、FR-105、FR-108、FR-109、FR-117、FR-118、FR-119、NFR-003、NFR-010
-- **Affected surfaces**: `semantica/workbench/services/run_engine.py`、`semantica/workbench/services/run_engine/scanner.py`、`repositories/{runs,plans,execution_grants}.py`
+- **Affected surfaces**: `semantica/workbench/services/run_engine/`（子包：engine、steps、hooks、recovery、scanner、worker、compose，以及 WP16/WP17 接入的 suspension、wake、replan、handoff、budget_gate）、`repositories/{runs,plans,execution_grants}.py`
 - **Sequencing/depends-on**: IC-02、IC-03、IC-06
 - **Risks**: 幂等重入——恢复或重试时重复执行已完成的步骤（游标持久化、每一步声明是否可重入、执行一次的动作靠唯一约束）；长步骤的取消点（每一步声明安全点）；截止与无进展的定时器在重启后重排；正在执行中被强制终止的步骤算未完成，恢复时按可重入声明决定重做还是标记失败。
 
@@ -764,6 +770,8 @@ sequenceDiagram
 | 可访问性 | 自动化扫描跑「页面 × 可直达状态 × 四档宽度」，严重即失败；脚本断言无横向滚动、侧板打开时焦点不被遮挡 | 新增严重问题；布局溢出 |
 | 分发 | 构建源码包 → 解包 → 构建 wheel → 解包 → 断言静态与数据文件齐全 | 清单或包数据漏项 |
 | 内核串行化 | 用能探测并发重叠的假内核，多线程调用下断言无重叠 | 出现重叠调用 |
+| 覆盖率门槛 | `pytest tests/workbench --cov=semantica.workbench --cov-branch --cov-fail-under=90`（WP33 的验收脚本） | 后端新增代码分支覆盖率低于 90% |
+| 时延 | 端到端里断言：`approval.required` 事件到审批卡出现 ≤ 1 秒；到「需要你」计数、侧栏徽标与运行条徽标更新各 ≤ 1 秒（WP21、WP22） | 超过 1 秒 |
 | 人工门 | 审批卡九态与步骤行八态在 1440/768/390 三档宽度下的截图审查 | 写入相关工作包的完成定义 |
 | 界面演示（人工门，C-010） | 每个有界面可见的工作包开发完成后，在「构建产物 + 真实应用 + 临时工作区」上按其演示清单逐项向用户演示；清单、证据（截图或录屏）与用户结论留档在 `kitty-specs/ontology-workbench-01M8K940/demos/<工作包编号>/` | 工作包未经演示即标记完成；演示用的是开发服务器、伪造接口或静态截图 |
 

@@ -307,7 +307,7 @@ erDiagram
 |----------|------|------|
 | id | ULID | 主键 |
 | project_id | ULID | 外键 |
-| kind | enum | `generate` \| `import` \| `grow` \| `quality` \| `shacl_validate` \| `competency_check` \| `dual_model` \| `chat_turn` \| `page_task`（页内 AI 发起的任务） |
+| kind | enum | `generate` \| `import` \| `grow` \| `quality` \| `shacl_validate` \| `competency_check` \| `dual_model` \| `chat_turn` \| `page_task`（页内 AI 发起的任务）\| `export`（超过配置阈值的大导出，在后台执行） |
 | trigger | enum | `console`（任务台）\| `inpage`（页内 AI）\| `page`（项目页面的按钮）\| `api` |
 | status | enum | `queued` \| `planning` \| `running` \| `waiting_approval` \| `replanning` \| `paused` \| `stopped` \| `failed` \| `completed` \| `partial` \| `handed_off` |
 | plan_id | ULID \| None | 外键 → Plan |
@@ -483,7 +483,7 @@ erDiagram
 |------------|------|------|
 | project_id | ULID | 联合主键、外键 |
 | period | str | 联合主键，`YYYY-MM` |
-| limit_amount | decimal | 本期上限；为空表示不设预算 |
+| limit_amount | decimal \| None | 本期上限；**为空**表示不设预算；**0 表示预算为零**（任何一笔已知费用都会用满；演示与测试用它触发预算暂停） |
 | currency | str | |
 | updated_by / updated_at | ULID / datetime(UTC) | |
 

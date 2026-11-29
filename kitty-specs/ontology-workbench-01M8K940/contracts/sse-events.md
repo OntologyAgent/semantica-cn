@@ -1,6 +1,6 @@
 # Contract: SSE 事件流
 
-**Mission**: ontology-workbench-01M8K940 | **Version**: 草案 4（按 `ai-admin-ui` 任务台模型返工） | 关联：[rest-api.md](./rest-api.md)、[a2ui-catalog.md](./a2ui-catalog.md)
+**Mission**: ontology-workbench-01M8K940 | **Version**: 草案 5（草案 4 + 分析后对齐流归属表、「需要你」计数与运行快照形态） | 关联：[rest-api.md](./rest-api.md)、[a2ui-catalog.md](./a2ui-catalog.md)
 
 ## 连接
 
@@ -10,7 +10,7 @@
   - `GET /api/projects/{id}/events` —— **项目流**：提案、项目指针与运行状态的变化，驱动任务队列与「需要你」计数，跨会话广播。
 - 客户端用**带鉴权头的流式读取**（`fetch` + `ReadableStream`）订阅，不用原生 `EventSource`——后者不能带请求头，容易诱导把密钥放进地址。也可改用一次性短期票据（有效期 60 秒，只能用于一次订阅）作为备选。
 - 续传：请求头 `Last-Event-ID: <seq>`，或查询参数 `?last_event_id=<seq>`。
-## 快照、折叠与事件自足
+## 快照与折叠函数
 
 线上视图与回放视图由**同一个折叠函数**产出：输入是「一份快照 + 快照之后的事件」。快照本身就是「从头折叠到某个事件编号」的结果，并带着那个编号（`as_of_seq`）。因此：
 

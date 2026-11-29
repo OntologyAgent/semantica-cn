@@ -1,6 +1,6 @@
 # Contract: 内核适配层
 
-**Mission**: ontology-workbench-01M8K940 | **Version**: 草案 3（按两轮对抗性挑战返工） | 依据：[research.md](../research.md) R1–R3、R11
+**Mission**: ontology-workbench-01M8K940 | **Version**: 草案 4（草案 3 + 任务拆分后点明点名函数与测试的位置） | 依据：[research.md](../research.md) R1–R3、R11
 
 ## 定位
 
@@ -13,6 +13,7 @@
 ```python
 def resolve_source(source: SourceSpec, roots: dict[str, Path]) -> ResolvedSource: ...
     # 每次打开时：解析真实路径并校验在允许根之下、是常规文件、不超过大小上限；计算内容指纹；返回脱敏预览。
+    # 位置：semantica/workbench/services/source.py（它不调用内核，不属于适配层；适配层只接收已解析的来源）。
 
 def normalize_entities_relationships(
     data: Mapping[str, Any], terms: TermMap, options: NormalizeOptions
@@ -155,12 +156,12 @@ SHACL 生成读取的是类条目的 `parent`（`ont/ontology_generator.py:1186`
 | G-7 | `export_shacl` 解析后的（目标类、路径、类或数据类型）集合与期望集合**逐项相等**；多值域不静默取第一个 | 对象属性静默丢失（R3）；多值域截断（R11） | `test_export_roundtrip.py::test_shacl_set_equality`（多值域夹具） |
 | G-8 | 对象属性的 `domain`/`range` 全部指向规范类名，不含原始类型名 | R1 C9 | `test_normalize_in.py::test_endpoints_normalized` |
 | G-9 | `run_quality` 对类数为 0 的本体必判不通过 | 空本体通过质量门（R3） | `test_quality.py::test_empty_ontology_fails` |
-| G-10 | 数据驱动路径不构造大模型客户端、不产生告警 | 默认构造即建客户端（R2） | `test_generate.py::test_no_llm_client` |
+| G-10 | 数据驱动路径不构造大模型客户端、不产生告警 | 默认构造即建客户端（R2） | `tests/workbench/services/test_generation_service.py::test_no_llm_client` |
 | G-11 | 不把内核的 `validation.valid` 或 `validator_valid` 作为质量依据 | R1 C1 | `test_quality.py::test_builtin_flag_ignored`（把内置标志改成假，报告不变） |
 | G-12 | `export_owl` 的**最终文本**通过两道核对：(a) 标识符级——解析后按 `rdf:type` 分组，每个 IRI 及其定义域、值域、父类集合与按规范形态独立构造的期望逐项相等（空 ⇔ 空）；(b) 内容级——以期望形态的基址、名称、版本为来源重新导入并规范化，内容哈希等于原规范形态。变异验证：基址路径改错而本地名不变 → (a) 红、(b) 不变；删去 `rdfs:label` → (a) 不变、(b) 红 | 导出按名字重铸定义域/值域、只读 `subClassOf`（R11） | `test_export_roundtrip.py`（夹具：类层级、`Term_xxxxxxxx`、多值域、非 `"1.0"` 项目版本、`#` 结尾的 base 被拒） |
 | G-13 | 导入对账：每个三元组按有序、命中即止的判定树恰好归入一类；`modeled` 由规范形态反推，`modeled + Σ unmodeled == total`；落不进判定树即失败；原 IRI、导入声明与注释保留 | 内核不提取导入声明、注释存取字段不一致（R11）；FIBO 切片直接往返大量丢失（两次探针分别测得 167→53 与总数 178，口径不同） | `test_import_census.py`（夹具：含导入声明、注释、个体、限制、外部类引用；不钉具体数字） |
 | G-14 | `apply_draft_ops` 的产出必经 `canonicalize` 与 `run_quality`；非法编辑（自指父类、指向不存在的类的值域、与既有标识符重名）被拒绝 | 唯一不经内核的写路径 | `test_draft_ops.py` |
-| G-15 | 每次运行记录全部来源的内容指纹；快照绑定这些指纹 | 可复现性（NFR-009） | `test_source_fingerprint.py` |
+| G-15 | 每次运行记录全部来源的内容指纹；快照绑定这些指纹 | 可复现性（NFR-009） | `tests/workbench/services/test_source_service.py::test_source_fingerprint` |
 | G-16 | 内核调用被单锁串行化 | 内核存在进程级单例（R11） | `test_gate.py`（能探测重叠的假内核） |
 
 ## 失败形态

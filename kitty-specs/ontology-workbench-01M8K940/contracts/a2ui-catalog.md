@@ -1,6 +1,6 @@
 # Contract: A2UI 产物卡片目录
 
-**Mission**: ontology-workbench-01M8K940 | **Protocol**: A2UI v1.0 | **Version**: 草案 4（按 `ai-admin-ui` 任务台模型返工）
+**Mission**: ontology-workbench-01M8K940 | **Protocol**: A2UI v1.0 | **Version**: 草案 5（草案 4 + M3/M4 新增产物卡片 `ImportCensus`、`AuditReport` 的扩展方式说明不变）
 
 ## 定位
 

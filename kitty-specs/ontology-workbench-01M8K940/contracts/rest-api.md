@@ -1,6 +1,6 @@
 # Contract: REST API
 
-**Mission**: ontology-workbench-01M8K940 | **Version**: 草案 5（草案 4 + 拆分工作包时补齐的端点、草稿操作字段名与运行快照形态） | 机器可读版本：[openapi.yaml](./openapi.yaml)
+**Mission**: ontology-workbench-01M8K940 | **Version**: 草案 5（草案 4 + 拆分工作包时补齐的端点、草稿操作字段名与运行快照形态；分析后补 `unarchive` 与 `export` 运行类型） | 机器可读版本：[openapi.yaml](./openapi.yaml)
 
 ## 约定
 
@@ -50,7 +50,7 @@
 |------|------|------|------|
 | GET / POST | `/projects` | 列表（分页）与新建；`base_uri` 须以 `http://` 或 `https://` 开头、以 `/` 结尾且不含 `#` | L1 |
 | GET / PATCH | `/projects/{id}` | 详情（两个指针与推导的生命周期）；修改名称、描述、基础 IRI、版本号（`version_label`）、频次门槛、默认阈值 | L1 |
-| POST | `/projects/{id}/archive` | 归档（可逆；归档后不再受理新运行，有在途运行时 409） | L1 |
+| POST | `/projects/{id}/archive`、`/projects/{id}/unarchive` | 归档（可逆；归档后不再受理新运行，有在途运行时 409）与恢复归档 | L1 |
 | GET / POST | `/projects/{id}/sources` | 来源列表（含内容指纹）与登记（路径解析后必须在允许根之内） | L1 |
 | POST | `/projects/{id}/sources/upload` | 上传（multipart；生成不重复的文件名、限制大小；落在工作区 `sources/` 下） | L1 |
 | POST | `/projects/{id}/sources/{source_id}/probe` | 重新探测：每次打开时重新校验路径与内容指纹，返回 `changed_since_last_run`；来源不可用返回 410 | L0 |

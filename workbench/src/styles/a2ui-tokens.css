@@ -1,0 +1,45 @@
+/* Maps the A2UI renderer's theme variables (--a2ui-*) onto the semantic tokens.
+ * The list below is the colour/font/shape set of @a2ui/web_core 0.16.1; WP05
+ * verifies it against the installed package and completes the per-component
+ * variables (button, card, textfield, ...). Missing variables fall back to
+ * the renderer's defaults, never to a literal colour.
+ */
+:root {
+  --a2ui-color-background: var(--ground);
+  --a2ui-color-surface: var(--surface);
+  --a2ui-color-on-surface: var(--text);
+  --a2ui-color-on-background: var(--text);
+  --a2ui-color-input: var(--surface);
+  --a2ui-color-on-input: var(--text);
+  --a2ui-color-border: var(--border);
+  --a2ui-color-primary: var(--primary);
+  --a2ui-color-primary-hover: var(--primary-hover);
+  --a2ui-color-primary-light: var(--raised);
+  --a2ui-color-primary-dark: var(--primary-hover);
+  --a2ui-color-on-primary: var(--primary-ink);
+  --a2ui-color-secondary: var(--muted);
+  --a2ui-color-secondary-hover: var(--text);
+  --a2ui-color-secondary-light: var(--active);
+  --a2ui-color-secondary-dark: var(--text);
+  --a2ui-color-on-secondary: var(--surface);
+
+  --a2ui-text-color: var(--text);
+  --a2ui-text-color-text: var(--text);
+  --a2ui-text-caption-color: var(--muted);
+  --a2ui-text-a-color: var(--accent);
+
+  --a2ui-font-family-title: var(--font);
+  --a2ui-font-family-monospace: var(--mono);
+  --a2ui-font-scale: 1;
+  --a2ui-font-size: var(--fs-body);
+  --a2ui-font-size-xs: 11px;
+  --a2ui-font-size-s: var(--fs-small);
+  --a2ui-font-size-m: var(--fs-body);
+  --a2ui-font-size-l: var(--fs-section);
+  --a2ui-font-size-xl: 20px;
+  --a2ui-font-size-2xl: var(--fs-title);
+
+  --a2ui-border: 1px solid var(--border);
+  --a2ui-border-width: 1px;
+  --a2ui-border-radius: var(--radius-card);
+}

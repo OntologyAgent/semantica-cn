@@ -1,0 +1,84 @@
+/* Semantic tokens — neutral preset (DESIGN.md §Colors).
+ * Names are by use, never by hue. Values come from the design skill's neutral
+ * preset; components never write a literal colour, they write a token.
+ * --machine-* is reserved for the task console's status queue; until the dark
+ * theme question (Q-02) is decided it points at the light tokens, so the
+ * queue and the admin navigation share one look. Only this block would change.
+ */
+:root {
+  --ground: #f9fafb;
+  --surface: #ffffff;
+  --raised: #f9f9f9;
+  --card: #ffffff;
+  --active: #eeeeee;
+
+  --border: #e8e8e8;
+  --rule: #f2f2f2;
+  --control: #868c95;
+
+  --text: #111111;
+  --muted: #5f6368;
+  --faint: #6b6b6b; /* placeholders included: never below 4.5:1 */
+
+  --primary: #1d1f20; /* the one solid button of a screen */
+  --primary-hover: #333536;
+  --primary-ink: #ffffff;
+  --accent: #1d1f20; /* main data elements and the selected state */
+
+  --positive: #247b50;
+  --pill-positive-bg: #dcfae5;
+  --pill-positive-ink: #04250e;
+  --negative: #c4242a;
+  --pill-negative-bg: #ffedea;
+  --pill-negative-ink: #831c1e;
+  --warning: #92400e;
+  --pill-warning-bg: #fffbeb;
+  --pill-warning-ink: #92400e;
+
+  --grid: #e5e5e5;
+  --chart-span: 0.06;
+
+  --attention-bg: #fffbeb;
+  --attention-bg-strong: #f6dfb0;
+  --attention-ink: #92400e;
+  --attention-border: #d9a945;
+
+  --machine-ground: var(--surface);
+  --machine-raised: var(--raised);
+  --machine-border: var(--border);
+  --machine-text: var(--text);
+  --machine-muted: var(--muted);
+  --machine-faint: var(--faint);
+  --machine-attention: var(--negative);
+  --machine-negative: var(--negative);
+  --machine-warning: var(--warning);
+
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --radius-chip: 4px;
+  --radius-pill: 999px;
+
+  --gap: 16px;
+  --card-pad: 20px;
+  --pad: 24px;
+  --nav-row: 34px;
+  --nav-row-height: 32px;
+  --control-height: 32px;
+  --row-height: 44px;
+  --rail-width: 56px;
+  --sidebar-width: 240px;
+  --focus-ring: 2px;
+
+  --font: "Inter", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace; /* machine ids and quantities only */
+
+  --fs-title: 24px;
+  --fs-section: 16px;
+  --fs-kpi: 24px;
+  --fs-body: 14px;
+  --fs-small: 12px;
+
+  --motion-confirm: 150ms;
+  --motion-enter: 200ms;
+  --motion-max: 500ms;
+}

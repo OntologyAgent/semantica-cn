@@ -1,7 +1,7 @@
 {
-  "event_count": 19,
-  "last_event_id": "01M8KVXVPTADXA7KXMZG5SJV7T",
-  "materialized_at": "2026-11-29T14:39:14.138977+00:00",
+  "event_count": 20,
+  "last_event_id": "01M8KVXWG6J8H45BHG4E5RRHZV",
+  "materialized_at": "2026-11-29T14:39:14.950314+00:00",
   "mission_number": "",
   "mission_slug": "ontology-workbench-01M8K940",
   "mission_type": "software-dev",
@@ -14,7 +14,7 @@
     "for_review": 0,
     "in_progress": 0,
     "in_review": 0,
-    "planned": 19
+    "planned": 20
   },
   "work_packages": {
     "WP01": {
@@ -149,6 +149,13 @@
       "lane": "planned",
       "last_event_id": "01M8KVXVPTADXA7KXMZG5SJV7T",
       "last_transition_at": "2026-11-29T14:39:14.138977+00:00"
+    },
+    "WP20": {
+      "actor": "finalize-tasks",
+      "force_count": 0,
+      "lane": "planned",
+      "last_event_id": "01M8KVXWG6J8H45BHG4E5RRHZV",
+      "last_transition_at": "2026-11-29T14:39:14.950314+00:00"
     }
   }
 }

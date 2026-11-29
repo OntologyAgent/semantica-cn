@@ -10,3 +10,14 @@ agents:
   - claude
   auto_commit: true
   lint_on_edit: false
+# Mission type activation (fail-closed since CLI 3.2.x: an absent key means no
+# type is active and `spec-kitty specify` refuses to create a mission).
+# Seeded by hand with the four built-ins — the same set that migration
+# m_3_2_0rc35_activate_builtin_mission_types writes for legacy projects on
+# `spec-kitty upgrade`, so prior behaviour is preserved without running the
+# full upgrade here.
+mission_type_activations:
+  - software-dev
+  - documentation
+  - research
+  - plan

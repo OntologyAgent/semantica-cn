@@ -170,7 +170,7 @@ def crashed(root: Path) -> Callable[[str], Workspace]:
 
 def _committed_state(conn, root: Path) -> None:
     """Everything committed before the injection point is still there, intact."""
-    assert ArtifactStore(root).verify(_marker_digest()) is None
+    assert ArtifactStore(root).verify(_marker_digest()) is True
     rows = conn.execute(
         "SELECT id, content_hash, source_artifact_hash FROM snapshots WHERE id = ?",
         (MARKER,),
@@ -224,7 +224,7 @@ def test_artifact_and_row_survive_together_or_not_at_all(
     # Nothing but complete objects lives under artifacts/: whatever is there
     # re-hashes to its key, orphan or not.
     for present in store.hashes():
-        assert store.verify(present) is None
+        assert store.verify(present) is True
     assert (digest in store.hashes()) is object_present
     if row_present:
         project = ProjectRepository(conn).get(PID)

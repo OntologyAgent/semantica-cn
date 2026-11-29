@@ -32,7 +32,7 @@ def test_round_trip_and_key_form(store: ArtifactStore) -> None:
     assert digest == HEX and len(digest) == 64
     assert store.exists(digest) and store.read_bytes(digest) == DATA
     assert store.path(digest) == store.objects_dir / HEX[:2] / HEX
-    assert store.verify(digest) is None
+    assert store.verify(digest) is True
     assert ref(digest) == "sha256:" + HEX and unref(ref(digest)) == digest
     assert unref(digest) == digest
 
@@ -208,7 +208,7 @@ def test_verify_raises_for_a_missing_object_and_ref_validates(
 ) -> None:
     with pytest.raises(FileNotFoundError):
         store.verify(HEX)
-    assert store.verify(store.put_bytes(DATA)) is None
+    assert store.verify(store.put_bytes(DATA)) is True
     for bad in ("", "abc", "A" * 64, "sha256:" + "a" * 64, None, 42):
         with pytest.raises(ArtifactKeyError):
             ref(cast(Any, bad))

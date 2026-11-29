@@ -924,15 +924,35 @@ def test_a_file_recorded_by_another_runner_is_skipped_not_replayed(
     ), "the file was not replayed over the other runner"
 
 
-def test_run_step_sequences_start_at_one(migrated: sqlite3.Connection) -> None:
+def test_step_sequences_start_at_one_and_are_integers(
+    migrated: sqlite3.Connection,
+) -> None:
+    """``run_steps.seq`` and ``tool_calls.step_seq`` are checked on INSERT too:
+    their foreign keys would mask a bad value on UPDATE."""
     ids = _minimal(migrated)
-    for seq in (0, -1, "abc"):
+    for seq in (0, -1, 1.5, "abc", b"1"):
         with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
             with immediate(migrated):
                 migrated.execute(
                     "INSERT INTO run_steps (id, run_id, seq, title, status)"
                     " VALUES (?, ?, ?, 's', 'completed')",
                     (_ulid("Z", 5), ids["RUN"], seq),
+                )
+    with immediate(migrated):  # a fresh step 2 makes step 2 a valid tool call target
+        migrated.execute(
+            "INSERT INTO run_steps (id, run_id, seq, title, status)"
+            " VALUES (?, ?, 2, 's', 'completed')",
+            (_ulid("Z", 6), ids["RUN"]),
+        )
+    for seq in (0, 1.5, "abc"):
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            with immediate(migrated):
+                migrated.execute(
+                    "INSERT INTO tool_calls (id, run_id, step_seq, tool_name,"
+                    " risk_level, policy_hash, args, status, duration_ms, created_at)"
+                    " VALUES (?, ?, ?, 'run_generation', 'L1', 'p', '{}',"
+                    " 'completed', 0, ?)",
+                    (_ulid("Z", 7), ids["RUN"], seq, T0),
                 )
 
 
@@ -941,9 +961,10 @@ def test_every_integer_column_rejects_non_numeric_text(
 ) -> None:
     """SQLite ranks text above numbers, so a bare ``col >= n`` would let 'abc' through.
 
-    Every integer column is probed with ``'abc'`` on the minimal row. A column
-    that is also part of a foreign key is rejected by that key instead of by
-    its CHECK; either way the value must not get in.
+    Every integer column is probed with text, a non-integer number and a blob
+    on the minimal row. A column that is also part of a foreign key is
+    rejected by that key instead of by its CHECK; either way the value must
+    not get in.
     """
     _minimal(migrated)
     project = migrated.execute("SELECT id FROM projects").fetchone()[0]
@@ -969,13 +990,155 @@ def test_every_integer_column_rejects_non_numeric_text(
         ):
             continue
         for column in integers:
-            with pytest.raises(sqlite3.IntegrityError):
+            for bad in ("'abc'", "1.5", "x'00'"):  # text, a non-integer number, a blob
+                with pytest.raises(sqlite3.IntegrityError):
+                    with immediate(migrated):
+                        migrated.execute(
+                            f"UPDATE {table} SET {column} = {bad} WHERE rowid ="
+                            f" (SELECT MIN(rowid) FROM {table})"
+                        )
+                stored = migrated.execute(
+                    f"SELECT typeof({column}) FROM {table} LIMIT 1"
+                )
+                assert stored.fetchone()[0] in ("integer", "null"), (table, column, bad)
+            checked += 1
+    assert checked == 38, checked
+
+
+def _range_checks() -> list[tuple[str, str, str, str]]:
+    """(table, column, below the minimum, the minimum) for every pinned range."""
+    sql = (MIGRATIONS_DIR / INIT).read_text()
+    found = []
+    for table in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", sql, re.S):
+        for col in re.finditer(
+            r"CHECK \(typeof\((\w+)\) = 'integer' AND \1 "
+            r"(?:>= (\d+)|BETWEEN (\d+) AND \d+)\)",
+            table.group(2),
+        ):
+            low = col.group(2) or col.group(3)
+            found.append((table.group(1), col.group(1), str(int(low) - 1), low))
+        for col in re.finditer(
+            r"(\w+)\s+(?:REAL|INTEGER)(?: NOT NULL)? CHECK \(\1 IS NULL OR "
+            r"\(typeof\(\1\) IN \('integer', 'real'\) "
+            r"AND \1 >= 0\.0 AND \1 <= 1\.0\)\)",
+            table.group(2),
+        ):
+            found.append((table.group(1), col.group(1), "-0.5", "0.5"))
+        for col in re.finditer(
+            r"(\w+)\s+(?:REAL|INTEGER) NOT NULL CHECK "
+            r"\(typeof\(\1\) IN \('integer', 'real'\) AND \1 >= 0\.0 AND \1 <= 1\.0\)",
+            table.group(2),
+        ):
+            found.append((table.group(1), col.group(1), "1.5", "0.5"))
+    return found
+
+
+RANGES = _range_checks()
+
+
+def test_every_pinned_range_is_enforced(migrated: sqlite3.Connection) -> None:
+    """Each ``>= n`` / ``BETWEEN`` / unit-interval check rejects a value outside it."""
+    assert len(RANGES) >= 28, len(RANGES)
+    _minimal(migrated)
+    project = migrated.execute("SELECT id FROM projects").fetchone()[0]
+    with immediate(migrated):
+        migrated.execute(
+            "INSERT INTO event_counters (project_id, last_seq) VALUES (?, 1)",
+            (project,),
+        )
+        migrated.execute(
+            "INSERT INTO event_log (project_id, seq, event_type, payload, created_at)"
+            " VALUES (?, 1, 'a', '{}', ?)",
+            (project, T0),
+        )
+        for trigger in _objects(migrated, "trigger"):
+            migrated.execute(f"DROP TRIGGER {trigger}")
+    for table, column, below, low in RANGES:
+        with pytest.raises(sqlite3.IntegrityError):  # CHECK, or a key guarding it
+            with immediate(migrated):
+                migrated.execute(
+                    f"UPDATE {table} SET {column} = {below} WHERE rowid ="
+                    f" (SELECT MIN(rowid) FROM {table})"
+                )
+
+
+def _real_columns() -> list[tuple[str, str]]:
+    """(table, column) of every REAL column that carries a typeof guard."""
+    sql = (MIGRATIONS_DIR / INIT).read_text()
+    return [
+        (table.group(1), col.group(1))
+        for table in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", sql, re.S)
+        for col in re.finditer(r"(\w+)\s+REAL(?: NOT NULL)? CHECK \(", table.group(2))
+    ] + [
+        (table.group(1), col.group(1))  # table-level checks, as in term_maps
+        for table in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", sql, re.S)
+        for col in re.finditer(
+            r"CHECK \((\w+) IS NULL OR \(typeof\(\1\) IN \('integer', 'real'\)",
+            table.group(2),
+        )
+    ]
+
+
+def _identifier_columns() -> list[tuple[str, str]]:
+    """(table, column) of every column pinned to a 26-character TEXT identifier."""
+    sql = (MIGRATIONS_DIR / INIT).read_text()
+    return [
+        (table.group(1), col.group(1))
+        for table in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", sql, re.S)
+        for col in re.finditer(
+            r"(\w+)\s+TEXT[^,\n]*CHECK \(typeof\(\1\) = 'text'", table.group(2)
+        )
+    ]
+
+
+def test_real_valued_columns_reject_non_numbers(migrated: sqlite3.Connection) -> None:
+    ids = _minimal(migrated)
+    reals = sorted(set(_real_columns()))
+    assert len(reals) == 6, reals
+    with immediate(migrated):
+        for trigger in _objects(migrated, "trigger"):
+            migrated.execute(f"DROP TRIGGER {trigger}")
+    for table, column in reals:
+        for bad in ("'abc'", "x'00'", "9e999"):
+            with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
                 with immediate(migrated):
                     migrated.execute(
-                        f"UPDATE {table} SET {column} = 'abc' WHERE rowid ="
+                        f"UPDATE {table} SET {column} = {bad} WHERE rowid ="
                         f" (SELECT MIN(rowid) FROM {table})"
                     )
-            stored = migrated.execute(f"SELECT typeof({column}) FROM {table} LIMIT 1")
-            assert stored.fetchone()[0] != "text", (table, column)  # nothing changed
-            checked += 1
-    assert checked >= 25, checked
+    with immediate(migrated):  # ints are fine probabilities
+        migrated.execute(
+            "INSERT INTO judgments (id, project_id, purpose, state_ref, question,"
+            " probability, confidence, probabilities, latency_ms, model, answer,"
+            " created_at)"
+            " VALUES (?, ?, 'triage', 's', '{}', 1, 0, '{}', 1, 'm', '{}', ?)",
+            (_ulid("Z", 9), ids["PROJ"], T0),
+        )
+
+
+def test_identifiers_must_be_text(migrated: sqlite3.Connection) -> None:
+    """A 26-byte BLOB has length 26 but is not an identifier."""
+    columns = _identifier_columns()
+    assert len(columns) == 24, columns
+    _minimal(migrated)
+    blob = b"x'" + b"\x00" * 26 + b"'"
+    for table, column in columns:
+        info = list(migrated.execute(f"PRAGMA table_info({table})"))
+        row = dict(migrated.execute(f"SELECT * FROM {table} LIMIT 1").fetchone())
+        cols = [r["name"] for r in info]
+        values = dict(row)
+        values[column] = blob
+        for key in (r["name"] for r in info if r["pk"]):  # keep the keys distinct
+            if (
+                isinstance(values[key], str)
+                and len(values[key]) == 26
+                and key != column
+            ):
+                values[key] = _ulid("Y", 4)
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            with immediate(migrated):
+                migrated.execute(
+                    f"INSERT INTO {table} ({', '.join(cols)})"
+                    f" VALUES ({', '.join('?' * len(cols))})",
+                    tuple(values[c] for c in cols),
+                )

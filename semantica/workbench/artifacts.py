@@ -9,6 +9,7 @@ an error rather than a silent reuse.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -121,7 +122,10 @@ class ArtifactStore:
         finally:
             # After a successful rename the temp file no longer exists; on any
             # other exit (error, or the concurrent hit above) it is removed.
-            tmp.unlink(missing_ok=True)
+            # A cleanup failure must not hide the real outcome; the next
+            # open_workspace clears tmp/ anyway.
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
         return digest
 
     @staticmethod
@@ -134,8 +138,8 @@ class ArtifactStore:
         finally:
             os.close(fd)
 
-    def verify(self, digest: str) -> None:
-        """Re-hash the stored object; raise if it does not match its key.
+    def verify(self, digest: str) -> bool:
+        """Re-hash the stored object; return ``True`` or raise.
 
         Raises:
             ArtifactCorrupted: On a mismatch (the object is left in place as
@@ -145,6 +149,7 @@ class ArtifactStore:
         stored = self.read_bytes(digest)
         if self.hash_bytes(stored) != digest:
             raise ArtifactCorrupted(digest)
+        return True
 
     def exists(self, digest: str) -> bool:
         return self.path(digest).is_file()

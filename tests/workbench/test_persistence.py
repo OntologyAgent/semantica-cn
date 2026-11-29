@@ -815,6 +815,7 @@ def test_guard_covers_cursors_comments_ctes_ddl_and_pragmas(
         "/* a block comment */ " + identity_row + values,
         "WITH x AS (SELECT 1) UPDATE identities SET display_name = 'z'",
         "WITH x AS (SELECT 1) DELETE FROM identities",
+        "WITH x AS (SELECT 1) SELECT 2",  # a CTE read is refused too (fail-closed)
         "SAVEPOINT sneak",
         "BEGIN",
         "BEGIN DEFERRED",
@@ -824,7 +825,22 @@ def test_guard_covers_cursors_comments_ctes_ddl_and_pragmas(
         "CREATE TABLE sneak (x)",
         "ALTER TABLE identities RENAME COLUMN display_name TO n",
         "PRAGMA journal_mode=DELETE",
+        "PRAGMA foreign_keys = OFF",
         "PRAGMA foreign_keys=OFF",
+        "PRAGMA foreign_keys(OFF)",
+        'PRAGMA "foreign_keys" = OFF',
+        "PRAGMA main.foreign_keys = OFF",
+        "PRAGMA foreign_keys /* = */ = OFF",
+        "PRAGMA foreign_keys\t=\tOFF",
+        "PRAGMA journal_mode = DELETE",
+        "PRAGMA journal_mode(DELETE)",
+        "PRAGMA user_version = 7",
+        "PRAGMA writable_schema = ON",
+        "PRAGMA wal_checkpoint(TRUNCATE)",
+        "PRAGMA optimize",
+        "PRAGMA shrink_memory",
+        "COMMIT",
+        "ROLLBACK",
         "VACUUM",
         "",
     ]
@@ -833,28 +849,50 @@ def test_guard_covers_cursors_comments_ctes_ddl_and_pragmas(
             conn.execute,
             conn.cursor().execute,
             lambda statement, *a: conn.executemany(statement, []),
+            lambda statement, *a: conn.execute("SELECT 1").execute(statement),
+            lambda statement, *a: conn.execute("SELECT 1").executemany(statement, []),
         ):
-            with pytest.raises(WriteOutsideTransaction, match="outside an immediate"):
+            with pytest.raises(WriteOutsideTransaction, match="immediate transaction"):
                 run(sql)
         assert not conn.in_transaction, sql
+    with pytest.raises(WriteOutsideTransaction):
+        conn.execute("SELECT 1").executescript(identity_row + values)
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM identities").fetchone()[0] == 1
     assert [
         r[0]
         for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")
     ] != []
-    for read in (  # a comment in front of a read does not make it a write
+    for read in (  # comments, tight spacing and table-valued pragmas still read
         "-- lookup\nSELECT COUNT(*) FROM identities",
         "/* lookup */ PRAGMA foreign_keys",
+        "SELECT*FROM identities",
+        "SELECT(1)",
+        "PRAGMA table_info(identities)",
+        "PRAGMA main.table_info( identities )",
+        "PRAGMA foreign_key_check",
+        "PRAGMA foreign_keys;",
     ):
-        assert conn.execute(read).fetchone() is not None, read
+        conn.execute(read).fetchall()  # refused statements raise; reads do not
     with immediate(conn):  # the same write is fine inside immediate()
         conn.cursor().execute(
-            identity_row.replace("XXXXXXXXXXXXXXXXXXXXXXXX", "YYYYYYYYYYYYYYYYYYYY")
-            + values
+            identity_row + values.replace("XXXXXXXXXXXXXXXXXXXXXXXX", "Y" * 24)
         )
-    assert conn.execute("SELECT COUNT(*) FROM identities").fetchone()[0] == 2
+        conn.execute("SELECT 1").execute(
+            identity_row + values.replace("XXXXXXXXXXXXXXXXXXXXXXXX", "Z" * 24)
+        )
+        for ending in ("COMMIT", "END", "ROLLBACK"):  # the context manager ends it
+            with pytest.raises(WriteOutsideTransaction, match="context manager"):
+                conn.execute(ending)
+            with pytest.raises(WriteOutsideTransaction, match="context manager"):
+                conn.commit()
+            with pytest.raises(WriteOutsideTransaction, match="context manager"):
+                conn.rollback()
+        assert conn.in_immediate and conn.in_transaction
+    assert not conn.in_immediate and not conn.in_transaction
+    assert conn.execute("SELECT COUNT(*) FROM identities").fetchone()[0] == 3
 
 
 def test_the_immediate_flag_lives_exactly_as_long_as_the_transaction(
@@ -903,14 +941,12 @@ def test_event_numbers_never_come_from_the_retained_rows(
         )
 
 
-def test_clear_tmp_handles_every_kind_of_leftover() -> None:
-    import shutil
+def test_clear_tmp_handles_every_kind_of_leftover(tmp_path: Path) -> None:
     import tempfile
 
     from semantica.workbench.db.connection import clear_tmp
 
-    # macOS limits Unix socket paths to about 100 characters: stay near /tmp.
-    tmp = Path(tempfile.mkdtemp(prefix="sk-tmp-", dir="/tmp")) / "tmp"
+    tmp = tmp_path / "tmp"
     (tmp / "dir").mkdir(parents=True)
     (tmp / "dir" / "file").write_text("x")
     (tmp / "file").write_text("x")
@@ -918,11 +954,17 @@ def test_clear_tmp_handles_every_kind_of_leftover() -> None:
     (tmp / "dirlink").symlink_to(tmp / "dir", target_is_directory=True)
     os.mkfifo(tmp / "fifo")
     listener = socket.socket(socket.AF_UNIX)
-    listener.bind(str(tmp / "socket"))
-    assert clear_tmp(tmp) == 6
-    assert list(tmp.iterdir()) == []
-    listener.close()
-    shutil.rmtree(tmp.parent)
+    # macOS limits socket paths to about 100 characters: bind at a short path
+    # and move the socket file into tmp/ (nothing is left under /tmp).
+    short = Path(tempfile.mkdtemp(prefix="sk-sock-", dir="/tmp")) / "s"
+    try:
+        listener.bind(str(short))
+        os.rename(short, tmp / "socket")
+        assert clear_tmp(tmp) == 6
+        assert list(tmp.iterdir()) == []
+    finally:
+        listener.close()
+        short.parent.rmdir()
 
 
 def test_a_symlinked_tmp_directory_is_refused(tmp_path: Path) -> None:
@@ -954,3 +996,24 @@ def test_ulids_stay_monotonic_when_the_clock_steps_backwards(
     assert min(ulid_timestamp(u) for u in after) >= max(
         ulid_timestamp(u) for u in before
     )
+
+
+def test_the_immediate_flag_never_outlives_its_transaction(
+    conn: sqlite3.Connection,
+) -> None:
+    """Only the context manager ends a transaction — but should something else
+    manage it (a raw base-class call), the flag goes with the transaction."""
+    _project(conn)
+    repo = ProjectRepository(conn)
+    with pytest.raises(RuntimeError):
+        with immediate(conn):
+            assert conn.in_immediate
+            sqlite3.Connection.commit(conn)  # the one way around our commit()
+            assert not conn.in_immediate and not conn.in_transaction
+            with pytest.raises(WriteOutsideTransaction):
+                conn.execute("UPDATE projects SET name = 'after the sneak'")
+            with pytest.raises(TransactionRequired):
+                repo.update_fields(PID, name="after the sneak", now=T1)
+            raise RuntimeError("the block ends")
+    assert not conn.in_transaction
+    assert repo.get(PID).name == "示例项目"

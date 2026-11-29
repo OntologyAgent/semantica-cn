@@ -12,6 +12,13 @@
 --   * content hashes (content_hash, fingerprint, entry_hash) are 64
 --     lowercase hex characters
 --   * the two project pointers are plain columns by the convention below;
+--   * identifiers must be TEXT: typeof(x) = 'text' keeps a 26-byte BLOB out
+--   * integer columns take Python ints (bools become 0/1). SQLite 3.47+
+--     also accepts 3.0 or '3' through type affinity; 3.24 evaluates the
+--     typeof guard first and rejects them — write ints, nothing else
+--   * probabilities and confidences are numbers in [0, 1] or NULL
+--   * view_states already carries every column of Entity 31; WP24 needs no
+--     migration to extend it
 --     only ProjectRepository's transaction-only setters may change them
 --   * timestamps are ISO 8601 UTC TEXT, always written by the caller
 --     (the SQL never reads a clock itself)
@@ -36,7 +43,7 @@
 --   alignments (27) modeling_governance (28) run_feedback (29) adjudications (30)
 
 CREATE TABLE identities (
-    id             TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id             TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     display_name   TEXT NOT NULL,
     api_key_hash   TEXT NOT NULL,                -- salted hash; never the key itself
     roles          TEXT NOT NULL CHECK (json_valid(roles)),
@@ -44,7 +51,7 @@ CREATE TABLE identities (
 );
 
 CREATE TABLE projects (
-    id                          TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                          TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     name                        TEXT NOT NULL,
     description                 TEXT,
     base_uri                    TEXT NOT NULL CHECK (
@@ -63,7 +70,7 @@ CREATE TABLE projects (
 );
 
 CREATE TABLE sources (
-    id               TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id               TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id       TEXT NOT NULL REFERENCES projects (id),
     kind             TEXT NOT NULL CHECK (kind IN ('dataset', 'entities_relationships', 'text', 'ontology', 'graph', 'blank')),
     allowed_root     TEXT NOT NULL CHECK (allowed_root IN ('repo', 'uploads')),
@@ -88,7 +95,8 @@ CREATE TABLE term_maps (
     origin         TEXT NOT NULL CHECK (origin IN ('human', 'auto')),
     updated_at     TEXT NOT NULL,
     PRIMARY KEY (project_id, kind, source_name),
-    CHECK (confidence IS NULL OR (confidence >= 0.0 AND confidence <= 1.0))
+    CHECK (confidence IS NULL OR (typeof(confidence) IN ('integer', 'real')
+                               AND confidence >= 0.0 AND confidence <= 1.0))
 );
 -- identifier is unique per (project, kind); relations and fields never collide
 CREATE UNIQUE INDEX term_maps_identifier_per_kind
@@ -97,7 +105,7 @@ CREATE UNIQUE INDEX term_maps_relation_field_no_collision
     ON term_maps (project_id, identifier) WHERE kind IN ('relation', 'field');
 
 CREATE TABLE snapshots (
-    id                    TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                    TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id            TEXT NOT NULL REFERENCES projects (id),
     content_hash          TEXT NOT NULL CHECK (length(content_hash) = 64
                       AND content_hash NOT GLOB '*[^0-9a-f]*'),
@@ -125,7 +133,7 @@ CREATE TABLE import_censuses (
 );
 
 CREATE TABLE quality_reports (
-    id                TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     snapshot_id       TEXT NOT NULL REFERENCES snapshots (id),
     thresholds        TEXT NOT NULL CHECK (json_valid(thresholds)),
     passed            INTEGER NOT NULL CHECK (passed IN (0, 1)),
@@ -136,7 +144,7 @@ CREATE TABLE quality_reports (
 );
 
 CREATE TABLE diffs (
-    id                  TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                  TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id          TEXT NOT NULL REFERENCES projects (id),
     base_snapshot_id    TEXT REFERENCES snapshots (id),
     target_snapshot_id  TEXT NOT NULL REFERENCES snapshots (id),
@@ -146,13 +154,13 @@ CREATE TABLE diffs (
 );
 
 CREATE TABLE proposals (
-    id                    TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                    TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id            TEXT NOT NULL REFERENCES projects (id),
     title                 TEXT NOT NULL,
     kind                  TEXT NOT NULL CHECK (kind IN ('change_set', 'action', 'plan')),
     action                TEXT CHECK (action IS NULL OR json_valid(action)),
     run_id                TEXT REFERENCES runs (id),
-    step_seq  INTEGER CHECK (step_seq IS NULL OR typeof(step_seq) = 'integer'),
+    step_seq  INTEGER CHECK (step_seq IS NULL OR (typeof(step_seq) = 'integer' AND step_seq >= 1)),
     evidence_version      INTEGER NOT NULL DEFAULT 1 CHECK (typeof(evidence_version) = 'integer' AND evidence_version >= 1),
     required_role         TEXT NOT NULL,
     what                  TEXT NOT NULL,
@@ -180,7 +188,7 @@ CREATE TABLE proposals (
 CREATE INDEX proposals_project ON proposals (project_id, state);
 
 CREATE TABLE decisions (
-    id                          TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                          TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     proposal_id                 TEXT NOT NULL REFERENCES proposals (id),
     actor_id                    TEXT NOT NULL REFERENCES identities (id),
     action                      TEXT NOT NULL CHECK (action IN ('approve', 'reject', 'request_changes', 'stop')),
@@ -197,7 +205,7 @@ CREATE TABLE decisions (
 );
 
 CREATE TABLE published_versions (
-    id                TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id        TEXT NOT NULL REFERENCES projects (id),
     version_label     TEXT NOT NULL,
     proposal_id       TEXT NOT NULL REFERENCES proposals (id),
@@ -211,7 +219,7 @@ CREATE TABLE published_versions (
 );
 
 CREATE TABLE execution_grants (
-    id               TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id               TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     proposal_id      TEXT NOT NULL REFERENCES proposals (id),
     evidence_version INTEGER NOT NULL CHECK (typeof(evidence_version) = 'integer' AND evidence_version >= 1),
     executed_as      TEXT NOT NULL REFERENCES identities (id),
@@ -239,7 +247,7 @@ CREATE TABLE evidence_versions (
 );
 
 CREATE TABLE plans (
-    id           TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id           TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     run_id       TEXT NOT NULL REFERENCES runs (id),
     goal         TEXT NOT NULL,
     steps        TEXT NOT NULL CHECK (json_valid(steps)),
@@ -254,7 +262,7 @@ CREATE TABLE plans (
 );
 
 CREATE TABLE runs (
-    id                    TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                    TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id            TEXT NOT NULL REFERENCES projects (id),
     kind                  TEXT NOT NULL CHECK (kind IN ('generate', 'import', 'grow', 'quality', 'shacl_validate', 'competency_check', 'dual_model', 'chat_turn', 'page_task', 'export')),
     trigger               TEXT NOT NULL CHECK ("trigger" IN ('console', 'inpage', 'page', 'api')),
@@ -279,7 +287,7 @@ CREATE TABLE runs (
 CREATE INDEX runs_project_status ON runs (project_id, status);
 
 CREATE TABLE run_steps (
-    id            TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id            TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     run_id        TEXT NOT NULL REFERENCES runs (id),
     seq           INTEGER NOT NULL CHECK (typeof(seq) = 'integer' AND seq >= 1),
     title         TEXT NOT NULL,
@@ -299,9 +307,9 @@ CREATE TABLE run_steps (
 );
 
 CREATE TABLE tool_calls (
-    id           TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id           TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     run_id       TEXT NOT NULL,
-    step_seq  INTEGER NOT NULL CHECK (typeof(step_seq) = 'integer'),
+    step_seq  INTEGER NOT NULL CHECK (typeof(step_seq) = 'integer' AND step_seq >= 1),
     tool_name    TEXT NOT NULL,
     risk_level   TEXT NOT NULL CHECK (risk_level IN ('L0', 'L1', 'L2', 'L3')),
     policy_hash  TEXT NOT NULL,
@@ -314,7 +322,7 @@ CREATE TABLE tool_calls (
 );
 
 CREATE TABLE threads (
-    id              TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id              TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id      TEXT NOT NULL REFERENCES projects (id),
     scope           TEXT NOT NULL CHECK (scope IN ('run', 'page')),
     run_id          TEXT REFERENCES runs (id),
@@ -329,7 +337,7 @@ CREATE UNIQUE INDEX threads_one_per_page ON threads (project_id, page_key) WHERE
 CREATE UNIQUE INDEX threads_one_active_input ON threads (active_input_id) WHERE active_input_id IS NOT NULL;
 
 CREATE TABLE messages (
-    id                TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     thread_id         TEXT NOT NULL REFERENCES threads (id),
     seq               INTEGER NOT NULL CHECK (typeof(seq) = 'integer' AND seq >= 1),
     role              TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
@@ -345,24 +353,24 @@ CREATE TABLE messages (
 );
 
 CREATE TABLE judgments (
-    id                TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id        TEXT NOT NULL REFERENCES projects (id),
     run_id            TEXT REFERENCES runs (id),
-    step_seq  INTEGER CHECK (step_seq IS NULL OR typeof(step_seq) = 'integer'),
+    step_seq  INTEGER CHECK (step_seq IS NULL OR (typeof(step_seq) = 'integer' AND step_seq >= 1)),
     purpose           TEXT NOT NULL CHECK (purpose IN ('term_mapping', 'growth', 'duplicate', 'input_routing', 'audit', 'triage')),
     state_ref         TEXT NOT NULL,
     question          TEXT NOT NULL CHECK (json_valid(question)),
     mode              TEXT NOT NULL DEFAULT 'never' CHECK (mode IN ('never', 'auto', 'always')),
-    gate              REAL,
+    gate  REAL CHECK (gate IS NULL OR (typeof(gate) IN ('integer', 'real') AND gate >= 0.0 AND gate <= 1.0)),
     answer            TEXT NOT NULL CHECK (json_valid(answer)),
-    probability       REAL NOT NULL,
-    confidence        REAL NOT NULL,
+    probability  REAL NOT NULL CHECK (typeof(probability) IN ('integer', 'real') AND probability >= 0.0 AND probability <= 1.0),
+    confidence  REAL NOT NULL CHECK (typeof(confidence) IN ('integer', 'real') AND confidence >= 0.0 AND confidence <= 1.0),
     probabilities     TEXT NOT NULL CHECK (json_valid(probabilities)),
-    none_probability  REAL,
+    none_probability  REAL CHECK (none_probability IS NULL OR (typeof(none_probability) IN ('integer', 'real') AND none_probability >= 0.0 AND none_probability <= 1.0)),
     thought_tokens    INTEGER NOT NULL DEFAULT 0 CHECK (typeof(thought_tokens) = 'integer' AND thought_tokens >= 0),
     latency_ms        INTEGER NOT NULL CHECK (typeof(latency_ms) = 'integer' AND latency_ms >= 0),
     model             TEXT NOT NULL,
-    threshold_used    REAL,
+    threshold_used  REAL CHECK (threshold_used IS NULL OR (typeof(threshold_used) IN ('integer', 'real') AND threshold_used >= 0.0 AND threshold_used <= 1.0)),
     applied           INTEGER NOT NULL DEFAULT 0 CHECK (applied IN (0, 1)),
     eval_set_version  TEXT,
     created_at        TEXT NOT NULL,
@@ -371,7 +379,7 @@ CREATE TABLE judgments (
 
 CREATE TABLE usage (
     run_id             TEXT NOT NULL REFERENCES runs (id),
-    step_seq  INTEGER NOT NULL CHECK (typeof(step_seq) = 'integer'),
+    step_seq  INTEGER NOT NULL CHECK (typeof(step_seq) = 'integer' AND step_seq >= 1),
     attempt            INTEGER NOT NULL CHECK (typeof(attempt) = 'integer' AND attempt >= 1),
     prompt_tokens  INTEGER CHECK (prompt_tokens IS NULL OR typeof(prompt_tokens) = 'integer'),
     completion_tokens  INTEGER CHECK (completion_tokens IS NULL OR typeof(completion_tokens) = 'integer'),
@@ -406,7 +414,7 @@ CREATE TABLE delegation_grants (
 );
 
 CREATE TABLE export_bundles (
-    id                TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id        TEXT NOT NULL REFERENCES projects (id),
     snapshot_id       TEXT NOT NULL REFERENCES snapshots (id),
     kind              TEXT NOT NULL CHECK (kind IN ('owl', 'shacl', 'docs', 'bundle')),
@@ -418,7 +426,7 @@ CREATE TABLE export_bundles (
 );
 
 CREATE TABLE capability_questions (
-    id                   TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                   TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id           TEXT NOT NULL REFERENCES projects (id),
     question             TEXT NOT NULL,
     answerable           TEXT NOT NULL DEFAULT 'unchecked' CHECK (answerable IN ('yes', 'no', 'partial', 'unchecked')),
@@ -429,7 +437,7 @@ CREATE TABLE capability_questions (
 );
 
 CREATE TABLE requirements (
-    id                       TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                       TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id               TEXT NOT NULL REFERENCES projects (id),
     title                    TEXT NOT NULL,
     detail                   TEXT NOT NULL,
@@ -440,7 +448,7 @@ CREATE TABLE requirements (
 );
 
 CREATE TABLE alignments (
-    id                TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id                TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id        TEXT NOT NULL REFERENCES projects (id),
     local_identifier  TEXT NOT NULL,
     vocabulary        TEXT NOT NULL,
@@ -461,7 +469,7 @@ CREATE TABLE modeling_governance (
 );
 
 CREATE TABLE run_feedback (
-    id            TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id            TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     run_id        TEXT NOT NULL REFERENCES runs (id),
     submitted_by  TEXT NOT NULL REFERENCES identities (id),
     rating        TEXT NOT NULL CHECK (rating IN ('helpful', 'not_helpful')),
@@ -470,7 +478,7 @@ CREATE TABLE run_feedback (
 );
 
 CREATE TABLE adjudications (
-    id           TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id           TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id   TEXT NOT NULL REFERENCES projects (id),
     run_id       TEXT NOT NULL REFERENCES runs (id),
     proposal_id  TEXT NOT NULL REFERENCES proposals (id),
@@ -482,7 +490,7 @@ CREATE TABLE adjudications (
 );
 
 CREATE TABLE view_states (
-    id               TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 26),
+    id               TEXT PRIMARY KEY NOT NULL CHECK (typeof(id) = 'text' AND length(id) = 26),
     project_id       TEXT NOT NULL REFERENCES projects (id),
     view_key         TEXT NOT NULL,
     state            TEXT NOT NULL CHECK (json_valid(state)),

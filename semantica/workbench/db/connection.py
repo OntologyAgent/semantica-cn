@@ -67,20 +67,63 @@ def _strip_leading_comments(sql: str) -> str:
             return text
 
 
+_READ = re.compile(r"^(SELECT|VALUES|EXPLAIN|TABLE)\b", re.I)
+#: ``PRAGMA`` parses as: keyword, optional ``schema.``, a name, then either
+#: nothing, an argument in parentheses, or ``= value``.
+_PRAGMA = re.compile(
+    r"^PRAGMA\s+(?:(?P<schema>[A-Za-z_]\w*)\.)?(?P<name>[A-Za-z_]\w*)"
+    r"(?:\s*\(\s*(?P<arg>[^()]*)\s*\)|\s*=\s*(?P<value>.+?))?\s*;?\s*$",
+    re.I | re.S,
+)
+#: Pragmas that take an argument and still only query (table-valued forms).
+_PRAGMA_QUERIES_WITH_ARGUMENT = frozenset(
+    {
+        "table_info",
+        "table_xinfo",
+        "index_list",
+        "index_info",
+        "index_xinfo",
+        "foreign_key_list",
+        "foreign_key_check",
+        "integrity_check",
+        "quick_check",
+        "function_list",
+        "pragma_list",
+        "module_list",
+    }
+)
+#: Bare pragmas that act rather than read.
+_PRAGMA_ACTIONS = frozenset(
+    {"optimize", "shrink_memory", "wal_checkpoint", "reset_database"}
+)
+
+
 def _is_read(sql: str) -> bool:
     """Return whether ``sql`` only reads.
 
-    ``PRAGMA x`` and ``PRAGMA x(v)`` query; ``PRAGMA x = v`` changes the
-    connection or the database and counts as a write.
+    ``SELECT``/``VALUES``/``EXPLAIN``/``TABLE`` read. ``PRAGMA`` reads as a bare
+    name (``PRAGMA foreign_keys;``, optionally ``schema.``-qualified) and, for
+    the table-valued pragmas, with an argument in parentheses
+    (``PRAGMA table_info(t)``). Every other ``PRAGMA`` — ``name = v`` in any
+    spacing or quoting, ``journal_mode(DELETE)``, ``wal_checkpoint(...)``,
+    ``optimize`` — changes the connection or the database and counts as a
+    write. ``WITH`` is refused as well (fail-closed: a CTE may hide a write);
+    no query in the workbench uses one.
     """
     text = _strip_leading_comments(sql)
-    words = text.split(None, 2)
-    if not words:
+    if not text:
         return False
-    first = words[0].upper()
-    if first != "PRAGMA":
-        return first in _READ_KEYWORDS
-    return len(words) < 2 or "=" not in words[1]
+    if text[:6].upper() != "PRAGMA":
+        return _READ.match(text) is not None
+    match = _PRAGMA.match(text)
+    if match is None:
+        return False
+    name = match["name"].lower()
+    if match["value"] is not None or name in _PRAGMA_ACTIONS:
+        return False
+    if match["arg"] is not None and name not in _PRAGMA_QUERIES_WITH_ARGUMENT:
+        return False
+    return True
 
 
 def _is_begin_immediate(sql: str) -> bool:
@@ -106,7 +149,12 @@ class Cursor(sqlite3.Cursor):
 
 
 class Connection(sqlite3.Connection):
-    """Refuses everything but reads outside :func:`immediate`."""
+    """Refuses everything but reads outside :func:`immediate`.
+
+    Every cursor the connection hands out — ``cursor()``, ``execute()``,
+    ``executemany()`` — is guarded, so a write cannot slip in through a cursor
+    obtained from a read.
+    """
 
     in_transaction: bool
 
@@ -116,38 +164,51 @@ class Connection(sqlite3.Connection):
 
     @property
     def in_immediate(self) -> bool:
-        """Whether :func:`immediate` opened the current transaction.
+        """Whether :func:`immediate` opened the transaction that is currently open.
 
-        A deferred ``BEGIN``, a bare ``SAVEPOINT`` or Python's legacy implicit
-        transaction set ``in_transaction`` but never this flag.
+        Both halves matter: the flag is set only by ``immediate()`` (a deferred
+        ``BEGIN``, a bare ``SAVEPOINT`` or Python's legacy implicit transaction
+        never set it) and it only counts while a transaction is really open.
         """
-        return self._immediate
+        return self._immediate and self.in_transaction
 
     def _guard(self, sql: str) -> None:
-        """Refuse ``sql`` unless it is a read or an immediate transaction is open."""
-        if self._immediate or _is_read(sql) or _is_begin_immediate(sql):
+        """Refuse ``sql`` unless it is a read or an immediate transaction is open.
+
+        Inside ``immediate()`` the block still may not end the transaction
+        itself with ``COMMIT``/``END``/``ROLLBACK``: the context manager does.
+        """
+        first = _strip_leading_comments(sql).split(None, 1)
+        keyword = first[0].upper() if first else ""
+        if keyword in ("COMMIT", "END", "ROLLBACK") and (
+            self._immediate or self.in_transaction
+        ):
+            raise WriteOutsideTransaction(
+                f"{keyword} inside immediate(): the context manager ends the"
+                " transaction"
+            )
+        if self.in_immediate or _is_read(sql) or _is_begin_immediate(sql):
             return
-        words = _strip_leading_comments(sql).split(None, 1)
         raise WriteOutsideTransaction(
-            f"{words[0].upper() if words else 'empty statement'}"
-            " outside an immediate transaction"
+            f"{keyword if keyword else 'empty statement'} outside an immediate"
+            " transaction"
         )
 
-    def execute(self, sql: str, /, parameters: Any = ()) -> sqlite3.Cursor:
+    def execute(self, sql: str, /, parameters: Any = ()) -> Cursor:
         """Execute one statement; reads pass, everything else needs ``immediate()``.
 
         Raises:
             WriteOutsideTransaction: On a non-read outside an immediate transaction.
         """
-        self._guard(sql)
-        return super().execute(sql, parameters)
+        cursor = self.cursor()
+        return cursor.execute(sql, parameters)
 
-    def executemany(self, sql: str, /, seq: Any) -> sqlite3.Cursor:
+    def executemany(self, sql: str, /, seq: Any) -> Cursor:
         """Like :meth:`execute` for many parameter sets."""
-        self._guard(sql)
-        return super().executemany(sql, seq)
+        cursor = self.cursor()
+        return cursor.executemany(sql, seq)
 
-    def executescript(self, sql_script: str, /) -> sqlite3.Cursor:
+    def executescript(self, sql_script: str, /) -> Cursor:
         """Always refused: it would commit a pending transaction first."""
         raise WriteOutsideTransaction(
             "executescript is not allowed; run statements one by one in immediate()"
@@ -156,6 +217,23 @@ class Connection(sqlite3.Connection):
     def cursor(self, *args: Any, **kwargs: Any) -> Cursor:  # type: ignore[override]
         kwargs.setdefault("factory", Cursor)
         return super().cursor(*args, **kwargs)  # type: ignore[return-value]
+
+    def commit(self) -> None:
+        """Only :func:`immediate` commits; a block cannot end its own transaction."""
+        if self._immediate:
+            raise WriteOutsideTransaction(
+                "commit() inside immediate(): the context manager ends the transaction"
+            )
+        super().commit()
+
+    def rollback(self) -> None:
+        """Only :func:`immediate` rolls back; a block cannot end its own transaction."""
+        if self._immediate:
+            raise WriteOutsideTransaction(
+                "rollback() inside immediate(): the context manager ends the"
+                " transaction"
+            )
+        super().rollback()
 
     def _raw(self, sql: str) -> sqlite3.Cursor:
         """Connection setup only (``connect()``); bypasses the guard."""
@@ -202,7 +280,8 @@ def immediate(conn: sqlite3.Connection) -> Iterator[None]:
     except BaseException:
         if isinstance(conn, Connection):
             conn._immediate = False
-        conn.rollback()
+        if conn.in_transaction:
+            conn.rollback()
         raise
     else:
         if isinstance(conn, Connection):

@@ -20,10 +20,12 @@ from pathlib import Path
 import pytest
 
 from semantica.workbench.db.connection import (
+    Connection,
     NestedTransaction,
     TransactionClosedInsideBlock,
     WorkspaceError,
     WriteOutsideTransaction,
+    connect,
     immediate,
     open_workspace,
     write_tx,
@@ -885,7 +887,10 @@ def test_guard_covers_cursors_comments_ctes_ddl_and_pragmas(
         "PRAGMA foreign_key_check",
         "PRAGMA foreign_keys;",
         "PRAGMA foreign_keys -- trailing comment",
+        "PRAGMA foreign_keys /* trailing block comment */",
         'PRAGMA "foreign_keys"',
+        "PRAGMA `foreign_keys`",  # backtick-quoted name
+        "PRAGMA table_info /* c */ (identities)",
         "PRAGMA table_list",
         "SELECT * FROM pragma_table_info('identities')",
         "SELECT * FROM pragma_user_version()",
@@ -1118,8 +1123,10 @@ def test_a_closed_connection_inside_a_block_keeps_the_blocks_error(
 def test_begin_immediate_is_reserved_for_the_context_manager(
     conn: sqlite3.Connection,
 ) -> None:
-    """Even on a connection that has already run a block (its BEGIN statement is
-    cached, so the authorizer is not asked again), nobody else opens a transaction."""
+    """Through the guarded paths nobody else opens a transaction, on a fresh
+    connection and on one that has already run a block (SQLite caches prepared
+    statements, so the authorizer is not asked again for a known text). The
+    sqlite3 base class and a plain cursor are outside what the guard covers."""
     with pytest.raises(WriteOutsideTransaction, match="outside an immediate"):
         conn.execute("BEGIN IMMEDIATE")
     with immediate(conn):
@@ -1187,6 +1194,36 @@ def test_the_transaction_control_mode_cannot_be_changed(
     conn.isolation_level = (
         "DEFERRED"  # the attribute is settable; the guard still holds
     )
+    assert conn.isolation_level == "DEFERRED"
     with pytest.raises(WriteOutsideTransaction):
         conn.execute("UPDATE projects SET name = 'implicit'")
     conn.isolation_level = None
+    assert conn.isolation_level is None
+
+
+def test_the_constructor_keyword_autocommit_is_refused(workspace: Path) -> None:
+    """`connect()` never passes it; a Connection built by hand cannot opt into
+    PEP 249 autocommit either (it would be born inside an unauthorised transaction)."""
+    for value in (False, True):
+        with pytest.raises(ValueError, match="legacy transaction control"):
+            sqlite3.connect(
+                workspace.db_path,
+                isolation_level=None,
+                factory=Connection,
+                autocommit=value,
+            )
+    fresh = connect(workspace.db_path)
+    assert fresh.autocommit == sqlite3.LEGACY_TRANSACTION_CONTROL
+    fresh.close()
+
+
+def test_an_assignment_hidden_in_comments_is_refused_by_the_text_layer(
+    conn: sqlite3.Connection,
+) -> None:
+    for sql in (
+        "PRAGMA foreign_keys /* a */ = OFF /* b */",
+        "PRAGMA foreign_keys -- = OFF\n= OFF",
+    ):
+        with pytest.raises(WriteOutsideTransaction, match="outside an immediate"):
+            conn.execute(sql)
+    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1

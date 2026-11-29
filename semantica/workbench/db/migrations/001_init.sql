@@ -4,8 +4,9 @@
 --
 -- Conventions
 --   * identifiers are 26-character ULIDs stored as TEXT; every column that
---     holds one says typeof(col) = 'text' AND length(col) = 26 (a 26-byte BLOB
---     would otherwise pass the length check)
+--     holds one and is not protected by a key or a foreign key says
+--     typeof(col) = 'text' AND length(col) = 26 (a 26-byte BLOB would
+--     otherwise pass the length check)
 --   * every TEXT primary key says NOT NULL explicitly: in a SQLite rowid
 --     table only an INTEGER PRIMARY KEY rejects NULL, and CHECK (length(x))
 --     passes for NULL because the result is NULL
@@ -257,7 +258,7 @@ CREATE TABLE plans (
     impact       TEXT NOT NULL CHECK (json_valid(impact)),
     estimates    TEXT NOT NULL CHECK (json_valid(estimates)),
     source       TEXT NOT NULL CHECK (source IN ('model', 'template', 'scripted')),
-    approved_by  TEXT,
+    approved_by  TEXT CHECK (approved_by IS NULL OR (typeof(approved_by) = 'text' AND length(approved_by) = 26)),
     fingerprint  TEXT NOT NULL CHECK (length(fingerprint) = 64
                      AND fingerprint NOT GLOB '*[^0-9a-f]*'),
     created_at   TEXT NOT NULL
@@ -512,7 +513,7 @@ CREATE TABLE event_counters (
 CREATE TABLE event_log (
     project_id  TEXT NOT NULL REFERENCES projects (id),
     seq         INTEGER NOT NULL CHECK (typeof(seq) = 'integer' AND seq >= 1),
-    stream_id   TEXT,
+    stream_id   TEXT CHECK (stream_id IS NULL OR (typeof(stream_id) = 'text' AND length(stream_id) = 26)),
     event_type  TEXT NOT NULL,
     payload     TEXT NOT NULL CHECK (json_valid(payload)),
     created_at  TEXT NOT NULL,

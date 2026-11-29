@@ -1135,8 +1135,19 @@ def test_identifiers_must_be_text_of_length_26(migrated: sqlite3.Connection) -> 
     """A 26-byte BLOB has length 26 but is not an identifier; a 25-character
     text is text but not an identifier either."""
     columns = sorted(set(_identifier_columns()))
-    assert len(columns) == 33, columns
+    assert len(columns) == 35, columns
     _minimal(migrated)
+    project = migrated.execute("SELECT id FROM projects").fetchone()[0]
+    with immediate(migrated):  # event_log holds one of the guarded columns
+        migrated.execute(
+            "INSERT INTO event_counters (project_id, last_seq) VALUES (?, 1)",
+            (project,),
+        )
+        migrated.execute(
+            "INSERT INTO event_log (project_id, seq, event_type, payload, created_at)"
+            " VALUES (?, 1, 'a', '{}', ?)",
+            (project, T0),
+        )
     bad_values = (
         b"x'" + b"\x00" * 26 + b"'",
         "01TOOSHORT" + "0" * 15,  # 25 characters
@@ -1224,10 +1235,12 @@ def test_cross_column_and_format_checks(migrated: sqlite3.Connection) -> None:
                 " updated_at) VALUES (?, '2026-1', NULL, 'CNY', ?, ?)",
                 (ids["PROJ"], ids["IDENT"], T0),
             )
-    for bad_uri in (  # each case breaks exactly one of the two checks
-        "https://example.org/x#",  # a fragment
-        "https://example.org/x",  # no trailing slash
-        "ftp://example.org/x/",  # neither http nor https
+    for bad_uri in (
+        "https://example.org/x/#/",  # only CHECK (instr(base_uri, '#') = 0) fails
+        "httpx://example.org/x/",  # only the http://|https:// GLOB fails
+        "https://example.org/x#",  # both checks fail
+        "https://example.org/x",  # the GLOB fails (no trailing slash)
+        "ftp://example.org/x/",  # the GLOB fails (neither scheme)
     ):
         with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
             with immediate(migrated):
@@ -1235,6 +1248,11 @@ def test_cross_column_and_format_checks(migrated: sqlite3.Connection) -> None:
                     "UPDATE projects SET base_uri = ? WHERE id = ?",
                     (bad_uri, ids["PROJ"]),
                 )
+    for good_uri in ("https://example.org/x/", "http://example.org/x/"):
+        with immediate(migrated):
+            migrated.execute(
+                "UPDATE projects SET base_uri = ? WHERE id = ?", (good_uri, ids["PROJ"])
+            )
 
 
 def test_every_json_column_rejects_text_that_is_not_json(
@@ -1312,3 +1330,30 @@ def test_the_migration_record_needs_a_filename(tmp_path: Path) -> None:
                 " VALUES (NULL, 'x', ?)",
                 (T0,),
             )
+
+
+def test_proposals_of_kind_action_need_an_action_and_judgments_need_both_markers(
+    migrated: sqlite3.Connection,
+) -> None:
+    ids = _minimal(migrated)
+    with immediate(migrated):
+        for trigger in _objects(migrated, "trigger"):
+            migrated.execute(f"DROP TRIGGER {trigger}")
+    with pytest.raises(
+        sqlite3.IntegrityError, match="kind != 'action' OR action IS NOT NULL"
+    ):
+        with immediate(migrated):
+            migrated.execute(
+                "UPDATE proposals SET kind = 'action', action = NULL WHERE id = ?",
+                (ids["PROP"],),
+            )
+    for keep in (
+        "threshold_used = NULL, eval_set_version = 'v'",
+        "threshold_used = 0.8, eval_set_version = NULL",
+    ):
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            with immediate(migrated):
+                migrated.execute(
+                    f"UPDATE judgments SET applied = 1, {keep} WHERE id = ?",
+                    (ids["JUDG"],),
+                )

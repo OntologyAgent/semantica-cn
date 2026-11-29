@@ -53,7 +53,8 @@ except (
 
 BUSY_TIMEOUT_MS = 5000
 DB_FILENAME = "workspace.db"
-_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+_BLOCK_COMMENT = re.compile(r"/\*(?:[^*]|\*(?!/))*\*/", re.S)
+_LINE_COMMENT = re.compile(r"--[^\n]*")
 
 # ------------------------------------------------------------------ text classification
 #: Statement keywords that only read and may run outside a transaction.
@@ -63,7 +64,7 @@ _READ = re.compile(r"^(SELECT|VALUES|EXPLAIN)\b", re.I)
 _PRAGMA = re.compile(
     r"^PRAGMA\s+(?:(?P<schema>[A-Za-z_]\w*)\.)?[\"'`]?(?P<name>[A-Za-z_]\w*)[\"'`]?"
     r"(?:\s*\(\s*(?P<arg>[^()]*)\s*\)|\s*=\s*(?P<value>.+?))?\s*;?\s*"
-    r"(?:--[^\n]*|/\*.*?\*/)?\s*$",
+    r"\s*$",
     re.I | re.S,
 )
 #: Pragmas that take an argument and still only query (table-valued forms).
@@ -90,7 +91,6 @@ _PRAGMA_ACTIONS = frozenset(
         "optimize",
         "shrink_memory",
         "wal_checkpoint",
-        "reset_database",
         "incremental_vacuum",
     }
 )
@@ -135,7 +135,7 @@ def _is_read(sql: str) -> bool:
     a write. ``WITH`` is refused as well (fail-closed: a CTE may hide a
     write); no query in the workbench uses one.
     """
-    text = _strip_leading_comments(sql)
+    text = _strip_all_comments(sql).strip()
     if not text:
         return False
     if text[:6].upper() != "PRAGMA":
@@ -149,6 +149,11 @@ def _is_read(sql: str) -> bool:
     if match["arg"] is not None and name not in _PRAGMA_QUERIES_WITH_ARGUMENT:
         return False
     return True
+
+
+def _strip_all_comments(sql: str) -> str:
+    """Drop every ``-- …`` and ``/* … */`` comment, wherever it stands."""
+    return _LINE_COMMENT.sub(" ", _BLOCK_COMMENT.sub(" ", sql))
 
 
 def _is_begin_immediate(sql: str) -> bool:
@@ -196,6 +201,14 @@ class Connection(sqlite3.Connection):
     in_transaction: bool
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        if (
+            kwargs.get("autocommit", sqlite3.LEGACY_TRANSACTION_CONTROL)
+            != sqlite3.LEGACY_TRANSACTION_CONTROL
+        ):
+            raise ValueError(
+                "a workbench connection is always in legacy transaction control; "
+                "pass no autocommit (or LEGACY_TRANSACTION_CONTROL)"
+            )
         super().__init__(*args, **kwargs)
         self._immediate = False
         self._beginning = False

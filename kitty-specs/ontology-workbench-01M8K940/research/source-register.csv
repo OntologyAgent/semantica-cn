@@ -1,0 +1,14 @@
+source_id,type,path_or_url,version_or_date,quality,used_for,verified_by,notes
+S-01,调研笔记,"/Users/luofisher/Library/Mobile Documents/iCloud~md~obsidian/Documents/fisher/semantica-cn/Semantica-cn 工作台调研与方案（含技能使用）.md",2026-11-29,C,问题陈述与待拍板问题,四路核查后逐条更正,"部分断言被更正：中文名折叠范围、create 路由位置、bootstrap TTL 时序、返利工作台路径"
+S-02,调研笔记,"…/fisher/semantica-cn/OntologyEngine.from_data 详解（入参、出参与实测问题）.md",2026-11-28,A-,构造参数与 11 个实测问题,与 S-04 的代码核查一致,"空本体过质量门等结论被探针复现"
+S-03,调研笔记,"…/fisher/semantica-cn/本体模型与知识图谱、智能体结合的场景和作用.md",2026-11-28,B+,七模块能力矩阵,抽样核实,"能力矩阵作为范围骨架"
+S-04,代码+探针,"semantica/ontology/ semantica/change_management/ semantica/explorer/routes/ semantica/cli.py semantica/server.py",HEAD 5795ba50,A,缺陷断言核查与公开签名,"代码阅读 + .venv 探针","见 evidence-log E-01 至 E-24"
+S-05,代码,"semantica/explorer/ explorer/ pyproject.toml .github/workflows/ Dockerfile tests/test_issue_1513_slim_core.py",HEAD 5795ba50,B,架构与打包事实,代码阅读,"见 evidence-log E-25 至 E-32"
+S-06,仓库外先例,/Users/luofisher/ToolsChain/marimo/（返利工作台）,2026-11-29,C,可借鉴与须避免的模式,文件阅读,"非 git 仓库；目录名含真实企业名，规划文档中只作泛称"
+S-07,技能文档,/Users/luofisher/ToolsChain/UI Design/skill/ai-admin-ui/SKILL.md 及 references/,2026-11-29,D,界面硬规则与验收约束,文件阅读,"数字规则见 research.md R6"
+S-08,技能文档,/Users/luofisher/ToolsChain/UI Design/skill/a2ui-frontend/SKILL.md 及 references/,2026-11-29,D,A2UI 落地规则与版本,"文件阅读 + npm view + 已安装包类型","实测差异见 evidence-log E-35 至 E-37"
+S-09,中文文档,"docs_zh/best-practices/本体建模最佳实践.md 与 本体建模-02 至 05",仓库内,B,"9 步流水线、双模型协同、能力边界",代码阅读,"锚定 0.6.7；见 research.md R7"
+S-10,中文文档,"docs_zh/guides/ontology.md explorer/README.md",仓库内,B,提案/版本端点与持久化警告,代码阅读,
+S-11,种子资产,"examples/fibo-lei/ examples/epcis/ ontology_models/ cookbook/introduction/corporate_ontology.ttl standards/catalog.yaml",仓库内,B,验收夹具与对齐目标,文件清点,"全部虚构或公开标准数据"
+S-12,代码,"semantica/llms/ semantica/semantic_extract/providers.py semantica/mcp_server/ semantica_mcp/mcp/ integrations/agno/",HEAD 5795ba50,B,大模型层与 MCP 现状,代码阅读,未对真实端点执行
+S-13,仓库历史,git log（b82d0ae3、2632fb0c 清洗真实企业名）,2026-11,B,示例数据约束,提交历史阅读,对应规格 C-004

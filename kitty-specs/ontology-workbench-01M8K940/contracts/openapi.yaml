@@ -1,0 +1,991 @@
+openapi: 3.1.0
+info:
+  title: Semantica-cn 本体建模工作台 API
+  version: 0.3.0-draft
+  description: >-
+    草案契约（按两轮对抗性挑战返工）。自然语言说明见 rest-api.md；流式事件见 sse-events.md。
+    身份只由 X-API-Key 确定；风险级别由服务端按策略文件判定；审批类端点不经模型。
+servers:
+  - url: http://127.0.0.1:8765/api
+security:
+  - ApiKeyAuth: []
+tags:
+  - name: meta
+  - name: projects
+  - name: sources
+  - name: terms
+  - name: runs
+  - name: snapshots
+  - name: quality
+  - name: proposals
+  - name: exports
+  - name: conversations
+paths:
+  /health:
+    get:
+      tags: [meta]
+      security: []
+      summary: 存活与能力探测
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+  /a2ui/catalog:
+    get:
+      tags: [meta]
+      summary: 领域目录、目录哈希与领域文案
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [catalogId, protocolVersion, sha256, components, functions, messages]
+                properties:
+                  catalogId: { type: string }
+                  protocolVersion: { type: string, enum: ["1.0"] }
+                  sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+                  components:
+                    type: array
+                    items: { type: object }
+                  functions:
+                    type: array
+                    items: { type: object }
+                  messages:
+                    type: object
+                    description: 文案 id → {en, zh}
+                    additionalProperties: true
+  /identity:
+    get:
+      tags: [meta]
+      summary: 当前密钥对应的身份、角色与保证级别
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Identity" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /policy/risk:
+    get:
+      tags: [meta]
+      summary: 当前风险策略及其哈希（策略是人工编辑的文件，没有修改接口）
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sha256: { type: string }
+                  policy: { type: object, additionalProperties: true }
+  /audit-events:
+    get:
+      tags: [meta]
+      summary: 审计检索
+      parameters:
+        - { name: project_id, in: query, schema: { type: string } }
+        - { name: actor_id, in: query, schema: { type: string } }
+        - { name: object_id, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AuditEvent" }
+  /audit-events/verify:
+    get:
+      tags: [meta]
+      summary: 校验审计哈希链
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid]
+                properties:
+                  valid: { type: boolean }
+                  first_broken_seq: { type: [integer, "null"] }
+  /projects:
+    get:
+      tags: [projects]
+      summary: 项目列表
+      parameters:
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Project" }
+                  total: { type: integer }
+    post:
+      tags: [projects]
+      summary: 新建项目（L1）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectCreate" }
+      responses:
+        "201":
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /projects/{project_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [projects]
+      summary: 项目详情（含两个指针与推导的生命周期）
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [projects]
+      summary: 修改项目设置
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectPatch" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+  /projects/{project_id}/events:
+    get:
+      tags: [projects]
+      summary: 项目事件流（SSE）
+      description: 提案状态与项目指针变化，跨会话广播；支持 Last-Event-ID 续传；见 sse-events.md。
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - { name: last_event_id, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: 事件流
+          content:
+            text/event-stream:
+              schema: { type: string }
+  /projects/{project_id}/sources:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [sources]
+      summary: 来源列表（含内容指纹）
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Source" }
+    post:
+      tags: [sources]
+      summary: 登记来源（L1）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SourceCreate" }
+      responses:
+        "201":
+          description: 已登记
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Source" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /projects/{project_id}/terms/{kind}/{source_name}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - name: kind
+        in: path
+        required: true
+        schema: { type: string, enum: [class, relation, field] }
+      - name: source_name
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [terms]
+      summary: 人工命名（L1，记为人工权威）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identifier]
+              properties:
+                identifier: { type: string, pattern: "^[A-Za-z_][A-Za-z0-9_]*$" }
+                label: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TermMap" }
+  /projects/{project_id}/runs:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [runs]
+      summary: 创建运行
+      description: 风险级别取决于 kind；params 只含标识符；运行不会因等待审批而挂起。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RunCreate" }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunAccepted" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /runs/{run_id}:
+    parameters:
+      - { name: run_id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [runs]
+      summary: 运行详情
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Run" }
+  /runs/{run_id}/steps:
+    parameters:
+      - { name: run_id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [runs]
+      summary: 步骤留痕
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RunStep" }
+  /projects/{project_id}/snapshots:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [snapshots]
+      summary: 快照时间线
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Snapshot" }
+    post:
+      tags: [snapshots]
+      summary: 把当前草稿保存为快照（L1，更新当前草稿指针）
+      responses:
+        "201":
+          description: 已保存（内容已存在时返回既有快照）
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Snapshot" }
+  /snapshots/{snapshot_id}/serialization:
+    parameters:
+      - { name: snapshot_id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [snapshots]
+      summary: 序列化下载（L0，不落交付目录）
+      parameters:
+        - name: format
+          in: query
+          required: true
+          schema: { type: string, enum: [turtle, xml, pretty-xml, json-ld, n3, shacl-turtle] }
+      responses:
+        "200":
+          description: 序列化文本；响应头 X-Snapshot-Hash 带来源快照哈希
+          content:
+            text/plain:
+              schema: { type: string }
+  /snapshots/{snapshot_id}/import-census:
+    parameters:
+      - { name: snapshot_id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [snapshots]
+      summary: 导入对账（仅导入的快照）
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportCensus" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /projects/{project_id}/draft:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [snapshots]
+      summary: 当前草稿
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalOntology" }
+    patch:
+      tags: [snapshots]
+      summary: 可逆编辑（L1；每次编辑经规范化与质量断言）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ops]
+              properties:
+                ops:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [op]
+                    properties:
+                      op: { type: string, enum: [set_label, set_comment, set_parent, rename, exclude_property] }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalOntology" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /projects/{project_id}/quality-reports:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [quality]
+      summary: 运行质量门
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [snapshot_id]
+              properties:
+                snapshot_id: { type: string }
+                thresholds: { type: object, additionalProperties: true }
+      responses:
+        "201":
+          description: 已生成
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QualityReport" }
+  /projects/{project_id}/diffs:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [quality]
+      summary: 比较两个快照（基线省略表示首次发布）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_snapshot_id]
+              properties:
+                base_snapshot_id: { type: [string, "null"] }
+                target_snapshot_id: { type: string }
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Diff" }
+  /projects/{project_id}/proposals:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [proposals]
+      summary: 提案列表
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Proposal" }
+    post:
+      tags: [proposals]
+      summary: 由差异创建提案草稿（L1）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProposalCreate" }
+      responses:
+        "201":
+          description: 已创建
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Proposal" }
+  /proposals/{proposal_id}:
+    get:
+      tags: [proposals]
+      summary: 提案详情（卡面状态由服务端按当前查看者计算）
+      parameters:
+        - { name: proposal_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Proposal" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /proposals/{proposal_id}/{action}:
+    parameters:
+      - { name: proposal_id, in: path, required: true, schema: { type: string } }
+      - name: action
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [submit, approve, reject, request-changes, stop, publish]
+    post:
+      tags: [proposals]
+      summary: 提案动作（不经模型）
+      description: >-
+        守卫在写事务内求值。submit 需 modeler 且为作者；approve/reject/request-changes 需 reviewer 且非作者；
+        approve 须来自互不相同的评审者并达到所需人数才转入 approved；stop 需作者；
+        publish 需 publisher、两个项目指针仍指向依据快照（首次发布时项目仍无已发布版本）、质量门有效，
+        并以目标快照整体替换当前已发布版本。已认证身份被拒绝的请求在回滚后写审计。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, maxLength: 2000 }
+                version_label: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Proposal" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /projects/{project_id}/exports:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [exports]
+      summary: 导出交付（L2，需已批准且依据未变的提案）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [snapshot_id, kind, format, proposal_id]
+              properties:
+                snapshot_id: { type: string }
+                kind: { type: string, enum: [owl, shacl, docs, bundle] }
+                format: { type: string, enum: [turtle, xml, pretty-xml, json-ld, n3] }
+                proposal_id: { type: string }
+      responses:
+        "201":
+          description: 已导出
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExportBundle" }
+  /projects/{project_id}/conversations:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    post:
+      tags: [conversations]
+      summary: 新建会话（L1）
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+  /conversations/{conversation_id}/messages:
+    get:
+      tags: [conversations]
+      summary: 历史消息与事件水位（同一读事务）
+      parameters:
+        - { name: conversation_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessagesResponse" }
+  /conversations/{conversation_id}/turns:
+    parameters:
+      - { name: conversation_id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [conversations]
+      summary: 发起一轮对话
+      description: 内容经 SSE 下发；所调工具逐个按策略判定级别，L2/L3 不挂起运行而是创建提案。助手文本整段随 message.completed 下发。同一会话同时至多一个运行，上一轮未结束时返回 409；失败的轮次也写入一条助手消息。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TurnRequest" }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunAccepted" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /conversations/{conversation_id}/events:
+    get:
+      tags: [conversations]
+      summary: 会话事件流（SSE）
+      description: 以消息水位为 Last-Event-ID 续传；水位早于保留窗口时先发 resync.required；见 sse-events.md。
+      parameters:
+        - { name: conversation_id, in: path, required: true, schema: { type: string } }
+        - { name: last_event_id, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: 事件流
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "429":
+          description: 连接数超限
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  parameters:
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema: { type: string }
+  responses:
+    BadRequest:
+      description: 请求不合法或状态机拒绝
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: 密钥无效（不进审计链）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: 角色不足、违反职责分离、主机或来源不被允许
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: 不存在
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: 并发冲突（依据已变化）
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unprocessable:
+      description: 请求体不符合 schema
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unavailable:
+      description: 所需能力不可用、尚未配置身份，或前端产物缺失
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: { type: object }
+    Health:
+      type: object
+      required: [status, capabilities, identity_configured, frontend_present]
+      properties:
+        status: { type: string, enum: [ok, degraded] }
+        identity_configured: { type: boolean }
+        frontend_present: { type: boolean }
+        capabilities:
+          type: object
+          properties:
+            shacl: { type: boolean }
+            triplet_store: { type: boolean }
+            llm: { type: boolean }
+    Lifecycle:
+      type: string
+      description: 由提案与项目指针推导，不存储
+      enum: [draft, review, approved, published]
+    Project:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: [string, "null"] }
+        base_uri: { type: string, pattern: "^https?://.*/$" }
+        version_label: { type: string }
+        default_min_occurrences: { type: integer, minimum: 1 }
+        default_thresholds: { type: object, additionalProperties: true }
+        pipeline_stage: { type: integer, minimum: 0, maximum: 9 }
+        draft_head_snapshot_id: { type: [string, "null"] }
+        published_head_version_id: { type: [string, "null"] }
+        lifecycle: { $ref: "#/components/schemas/Lifecycle" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ProjectCreate:
+      allOf:
+        - $ref: "#/components/schemas/Project"
+      required: [name, base_uri]
+    ProjectPatch:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: [string, "null"] }
+        default_min_occurrences: { type: integer, minimum: 1 }
+        default_thresholds: { type: object, additionalProperties: true }
+    SourceKind:
+      type: string
+      enum: [dataset, entities_relationships, text, ontology, graph, blank]
+    Source:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { $ref: "#/components/schemas/SourceKind" }
+        allowed_root: { type: string, enum: [repo, uploads] }
+        location: { type: string }
+        detected_format: { type: [string, "null"] }
+        status: { type: string, enum: [available, missing, invalid] }
+        content_hash: { type: [string, "null"], pattern: "^[0-9a-f]{64}$" }
+        probe: { type: [object, "null"] }
+    SourceCreate:
+      type: object
+      required: [kind, allowed_root, location]
+      properties:
+        kind: { $ref: "#/components/schemas/SourceKind" }
+        allowed_root:
+          type: string
+          enum: [repo, uploads]
+          description: repo 为仓库根（只读引用）；uploads 为工作区根下的 sources 目录
+        location:
+          type: string
+          description: 相对允许根的路径；不得含 ".." 段或为绝对路径；每次打开时重新校验
+        declared_format: { type: string }
+    TermMap:
+      type: object
+      properties:
+        kind: { type: string, enum: [class, relation, field] }
+        source_name: { type: string }
+        identifier: { type: string }
+        label: { type: string }
+        origin: { type: string, enum: [human, auto] }
+    RunKind:
+      type: string
+      enum: [generate, import, grow, quality, shacl_validate, competency_check, dual_model, chat_turn]
+    RunStatus:
+      type: string
+      description: 没有「等待批准」；L2/L3 动作不挂起运行
+      enum: [queued, running, completed, partial, failed, stopped]
+    RunCreate:
+      type: object
+      required: [kind]
+      properties:
+        kind: { $ref: "#/components/schemas/RunKind" }
+        params:
+          type: object
+          additionalProperties: true
+          description: 只含标识符，不含文件路径
+    RunAccepted:
+      type: object
+      required: [run_id, status]
+      properties:
+        run_id: { type: string }
+        status: { $ref: "#/components/schemas/RunStatus" }
+    Run:
+      allOf:
+        - $ref: "#/components/schemas/RunAccepted"
+        - type: object
+          properties:
+            kind: { $ref: "#/components/schemas/RunKind" }
+            current_step: { type: [integer, "null"] }
+            policy_hash: { type: string }
+            error:
+              type: [object, "null"]
+              properties:
+                code: { type: string }
+                message: { type: string }
+                retryable: { type: boolean }
+            started_at: { type: string, format: date-time }
+            finished_at: { type: [string, "null"], format: date-time }
+    StepStatus:
+      type: string
+      enum: [not_started, running, completed, partial, failed, skipped, stopped]
+      description: 「等待批准」是显示态，由步骤关联的提案在服务端推导
+    RunStep:
+      type: object
+      properties:
+        seq: { type: integer, minimum: 1 }
+        step: { type: string }
+        status: { $ref: "#/components/schemas/StepStatus" }
+        conclusion: { type: [string, "null"] }
+        evidence_ref: { type: [string, "null"] }
+        proposal_id: { type: [string, "null"] }
+    Snapshot:
+      type: object
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        content_hash: { type: string, pattern: "^[0-9a-f]{64}$" }
+        parent_snapshot_id: { type: [string, "null"] }
+        origin: { type: string, enum: [generated, imported, edited] }
+        kernel_version: { type: string }
+        adapter_version: { type: string }
+        source_fingerprints:
+          type: array
+          items:
+            type: object
+            properties:
+              source_id: { type: string }
+              content_hash: { type: string }
+        term_map_hash: { type: string }
+        source_artifact_hash: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+    ImportCensus:
+      type: object
+      required: [source_triples, modeled_triples, unmodeled]
+      properties:
+        snapshot_id: { type: string }
+        source_triples: { type: integer, minimum: 0 }
+        modeled_triples: { type: integer, minimum: 0 }
+        unmodeled:
+          type: array
+          items:
+            type: object
+            properties:
+              category:
+                type: string
+                enum: [restriction, external_reference, annotation_other, axiom_other, individual]
+              count: { type: integer, minimum: 0 }
+    CanonicalOntology:
+      type: object
+      required: [name, version, base_uri, classes, properties]
+      properties:
+        name: { type: string }
+        version: { type: string }
+        base_uri: { type: string }
+        origin: { type: string, enum: [generated, imported, edited] }
+        imports: { type: array, items: { type: string } }
+        classes:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              identifier: { type: string }
+              label: { type: string }
+              parent: { type: [string, "null"] }
+              properties: { type: array, items: { type: string } }
+        properties:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              type: { type: string, enum: [object, data] }
+              domain: { type: array, items: { type: string } }
+              range: {}
+              source_names: { type: array, items: { type: string } }
+    QualityReport:
+      type: object
+      properties:
+        id: { type: string }
+        snapshot_id: { type: string }
+        thresholds: { type: object, additionalProperties: true }
+        passed: { type: boolean }
+        checks:
+          type: array
+          items:
+            type: object
+            properties:
+              code: { type: string }
+              severity: { type: string, enum: [error, warning] }
+              message: { type: string }
+              count: { type: integer }
+    Diff:
+      type: object
+      properties:
+        id: { type: string }
+        base_snapshot_id: { type: [string, "null"] }
+        target_snapshot_id: { type: string }
+        summary: { type: object, additionalProperties: true }
+        detail:
+          type: array
+          items: { type: object, additionalProperties: true }
+    ProposalState:
+      type: string
+      enum: [draft, proposed, approved, rejected, revised, stopped, published, timed_out]
+    CardState:
+      type: string
+      description: 由服务端按当前查看者计算后下发
+      enum: [waiting, final_minutes, stale, revised, handled_by_other, timed_out, stopped, approved, rejected]
+    Proposal:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        state: { $ref: "#/components/schemas/ProposalState" }
+        display_state: { $ref: "#/components/schemas/CardState" }
+        evidence_current: { type: boolean }
+        deadline_at: { type: [string, "null"], format: date-time }
+        final_minutes_at: { type: [string, "null"], format: date-time }
+        risk_level: { type: string, enum: [L2, L3] }
+        required_approvals: { type: integer, minimum: 1 }
+        approvals: { type: integer, minimum: 0 }
+        impact: { type: object, additionalProperties: true }
+        evidence:
+          type: object
+          properties:
+            base_snapshot_id: { type: [string, "null"] }
+            target_snapshot_id: { type: string }
+            quality_report_id: { type: string }
+            diff_id: { type: string }
+        assurance: { type: string, enum: [local] }
+    ProposalCreate:
+      type: object
+      required: [title, target_snapshot_id]
+      properties:
+        title: { type: string }
+        base_snapshot_id:
+          type: [string, "null"]
+          description: 省略表示首次发布（以空本体为基线）
+        target_snapshot_id: { type: string }
+    ExportBundle:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        format: { type: string }
+        files:
+          type: array
+          items:
+            type: object
+            properties:
+              path: { type: string }
+              bytes: { type: integer }
+              sha256: { type: string }
+        manifest_hash: { type: string }
+        snapshot_hash: { type: string }
+    TurnRequest:
+      type: object
+      properties:
+        text: { type: string, minLength: 1, maxLength: 4000 }
+        action:
+          type: object
+          additionalProperties: true
+          description: 渲染端上行的 action 事件
+        a2uiRendererCapabilities:
+          type: object
+          additionalProperties: true
+          description: 含 locale（界面语言）
+        a2uiRendererDataModel: { type: object, additionalProperties: true }
+    Message:
+      type: object
+      properties:
+        id: { type: string }
+        seq: { type: integer, description: 只用于排序，不作续传游标 }
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string }
+        sources:
+          type: [object, "null"]
+          additionalProperties: true
+          description: 占位符 → {artifact, path, value}
+        run_id: { type: [string, "null"] }
+        a2ui_messages:
+          type: array
+          items: { type: object }
+        through_event_seq: { type: integer, minimum: 0 }
+    MessagesResponse:
+      type: object
+      required: [last_event_seq, messages]
+      properties:
+        last_event_seq: { type: integer, minimum: 0 }
+        messages:
+          type: array
+          items: { $ref: "#/components/schemas/Message" }
+    Identity:
+      type: object
+      properties:
+        id: { type: string }
+        display_name: { type: string }
+        roles:
+          type: array
+          items: { type: string, enum: [modeler, reviewer, publisher, admin] }
+        assurance: { type: string, enum: [local] }
+    AuditEvent:
+      type: object
+      properties:
+        seq: { type: integer }
+        project_id: { type: [string, "null"] }
+        actor_id: { type: string, description: 只有已认证身份（或系统身份）的操作能产生审计行 }
+        action: { type: string }
+        object_type: { type: string }
+        object_id: { type: string }
+        outcome: { type: string, enum: [allowed, denied, error] }
+        policy_hash: { type: [string, "null"] }
+        prev_hash: { type: string }
+        entry_hash: { type: string }
+        created_at: { type: string, format: date-time }

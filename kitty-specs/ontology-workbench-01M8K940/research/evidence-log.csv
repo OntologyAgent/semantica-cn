@@ -1,0 +1,73 @@
+id,topic,claim,verdict,evidence,source_quality,checked_at,used_in
+E-01,内核,"validation.valid 恒为真，OntologyValidator 为占位",属实,"semantica/ontology/ontology_validator.py:326-369,371-382; semantica/ontology/ontology_generator.py:212-219",A,2026-11-29,"FR-014; kernel-adapter G-11"
+E-02,内核,"build_hierarchy 无效（部分：回退分支仍会把所有类挂到名为 Entity/Thing/Resource 的类下）",部分属实,"semantica/ontology/class_inferrer.py:332-351; semantica/ontology/naming_conventions.py:361-368",A,2026-11-29,"canonicalize 规则 5"
+E-03,内核,"min_occurrences 不约束数据属性",属实,"semantica/ontology/property_generator.py:179 对比 :285-331",A,2026-11-29,"FR-012"
+E-04,内核,"非 ASCII 名字：IRI 与属性名折叠（类名与标签保留中文）；不同中文类名的 IRI 静默撞车",属实（笔记措辞已更正）,"semantica/ontology/namespace_manager.py:264-286; semantica/ontology/naming_conventions.py:365,376; semantica/ontology/property_generator.py:238",A,2026-11-29,"FR-010; FR-011; G-1; G-2; G-3"
+E-05,内核,"urljoin 在 base 无结尾斜杠或带 # 时丢路径",属实,"semantica/ontology/namespace_manager.py:35,99,118,144",A,2026-11-29,"G-1; canonicalize 规则 2"
+E-06,内核,"一个 None 使数值字段变为 xsd:string",属实,"semantica/ontology/property_generator.py:405-406,441-444",A,2026-11-29,"G-4"
+E-07,内核,"类名归一后重名、对象属性与数据属性同名均抛 ValidationError",属实,"semantica/ontology/class_inferrer.py:167-177; semantica/ontology/property_generator.py:232-242",A,2026-11-29,"G-5"
+E-08,内核,"对象属性的 domain/range 顺序随哈希种子变化；类与属性列表顺序稳定",部分属实,"semantica/ontology/property_generator.py:181-182,212-213",A,2026-11-29,"G-6; canonicalize 规则 1"
+E-09,内核,"domain 为原始类型名时属性被 SHACL 输出丢弃，仅 DEBUG 日志",属实,"semantica/ontology/property_generator.py:184-195; semantica/ontology/ontology_generator.py:1090-1114",A,2026-11-29,"G-7; G-8"
+E-10,内核,"SHACL 校验需要 pyshacl；未安装时 validate_graph 抛 ImportError",属实,"semantica/ontology/ontology_validator.py:167-173; semantica/ontology/engine.py:377-380",A,2026-11-29,"FR-031; CapabilityUnavailable"
+E-11,内核,"compare_versions 易碎；diff_ontologies 对字典正确",属实,"semantica/change_management/ontology_version_manager.py:247-252,299-389",A,2026-11-29,"D-T6"
+E-12,内核,"对齐与词表方法需要 TripletStore；仅 oxigraph 为嵌入式",属实,"semantica/ontology/engine.py:80-81,421,536; semantica/triplet_store/oxigraph_store.py:53",A,2026-11-29,"FR-063"
+E-13,内核,"CLI ontology generate/align/skos 调用不存在的方法",属实,"semantica/cli.py:4862,5018,5041,5074",A,2026-11-29,"工作台不依赖 CLI"
+E-14,内核,"POST /api/ontology/create 的 data 模式不可用（路由在 Explorer，不在 server.py）",属实（笔记位置已更正）,"semantica/explorer/routes/ontology.py:222,1689,1717-1728,1740; semantica/server.py:232",A,2026-11-29,"D-03"
+E-15,内核,"Explorer 的草稿/提案/版本/对齐全在 app.state",属实,"semantica/explorer/routes/ontology.py:551-578; semantica/server.py:65-66,88-89",A,2026-11-29,"D-03"
+E-16,内核,"发布只应用新增；审批无角色校验；非邮箱作者被丢弃",属实,"semantica/explorer/routes/ontology.py:3407-3461,3508-3535,3193-3201; semantica/change_management/change_log.py:82-85",A,2026-11-29,"FR-054; FR-055"
+E-17,内核,"提案路径的 SHACL 预校验总是 skipped",属实,"semantica/explorer/routes/ontology.py:3288,3307,3342-3343",A,2026-11-29,"FR-031"
+E-18,内核,"无 POST /api/decisions；全仓库无 SSE；唯一推送通道是 WebSocket",属实,"semantica/explorer/routes/decisions.py:15,31-146; semantica/explorer/ws.py:28",A,2026-11-29,"IC-09"
+E-19,内核,"两个 MCP 服务器不一致；semantica-mcp 入口指向无本体资源的服务器",属实,"semantica_mcp/mcp/resources/registry.py:81-91; pyproject.toml:347",A,2026-11-29,"IC-14"
+E-20,内核,"bootstrap_schema 返回形态属实；TTL 在后处理之后序列化（笔记该半句被推翻）",部分属实,"semantica/ontology/bootstrap_schema.py:107-122",A,2026-11-29,"R1 C20"
+E-21,内核,"导出格式 turtle/xml/pretty-xml/json-ld/n3 可用；owl 与 rdf 抛 PluginException",属实,"semantica/ontology/owl_generator.py:325-334; semantica/ontology/ontology_generator.py:122",A,2026-11-29,"export_owl; OwlFormat"
+E-22,内核,"最小路径端到端可跑（含导入 1.06 秒）；探针中 3 个对象属性全部从 SHACL 输出丢失；质量门全过",实测,"/tmp 探针脚本（未入库，不可重放；见 Q-07）",A,2026-11-29,"G-7; G-9"
+E-23,内核,"OntologyEngine 默认 provider=openai，构造即尝试建立大模型客户端",属实,"semantica/ontology/engine.py:18-37; semantica/ontology/llm_generator.py:11",A,2026-11-29,"G-10; D-T7"
+E-24,内核,"create_version 不保存本体副本且改写入参的 version/uri",属实,"semantica/change_management/ontology_version_manager.py:100,147-149",A,2026-11-29,"data-model Entity 9"
+E-25,打包,"Explorer 构建清空 semantica/static/（emptyOutDir: true）",属实,"explorer/vite.config.ts:20-21",B,2026-11-29,"D-T9"
+E-26,打包,"包数据模式不含 static/ 子目录；packages.find 自动纳入 semantica* 子包",属实,"pyproject.toml:352,357",B,2026-11-29,"IC-01"
+E-27,打包,"核心依赖被测试钉死为 22 个",属实,"tests/test_issue_1513_slim_core.py:19",B,2026-11-29,"C-001; C-005"
+E-28,打包,"uv.lock 存在且 CI 有 uv lock --check；CLAUDE.md 相关说明已过期",属实,"uv.lock; .github/workflows/ci.yml:276-278",B,2026-11-29,"IC-01; plan 对既有文件的改动清单"
+E-29,打包,"CI 为 Explorer 构建钉 Node 20（已过维护期，见 E-49）；本机为 Node 26.5.0",属实,".github/workflows/ci.yml:80-82; 本机 node --version",B,2026-11-29,"Technical Context; R-13"
+E-30,打包,"已有依赖组 shacl、tripletstore-oxigraph、llm-deepseek",属实,"pyproject.toml:138,199,109",B,2026-11-29,"Primary Dependencies"
+E-31,Explorer,"Explorer 前端无路由库、无组件库、无 vitest；后端无插件注册表、无 SSE",属实,"explorer/package.json; explorer/src/App.tsx:29-42,44,97-104,1834-2021",B,2026-11-29,"D-04; D-T10"
+E-32,Explorer,"Explorer 鉴权为单把共享密钥，无角色；--graph 必填",属实,"semantica/explorer/dependencies.py:33-34,48-74; semantica/explorer/__init__.py:57-61",B,2026-11-29,"D-08; R-5"
+E-33,先例,"返利工作台位于 ToolsChain/marimo/ 下与仓库同级，非 git 仓库",实测,"/Users/luofisher/ToolsChain/marimo/（仓库外）",C,2026-11-29,"R5; D-10"
+E-34,先例,"返利工作台：每条助手消息一个 MessageProcessor；后端白名单校验；无鉴权；projects.json 持久化",实测,"仓库外目录的 frontend/src/features/a2ui 与 backend/app/services",C,2026-11-29,"D-05; D-T8; IC-07"
+E-35,A2UI,"@a2ui/react、web_core 0.16.1；markdown-it 0.2.4；agent 0.2.1 为最新版",实测,"npm view（2026-11-29）",D,2026-11-29,"C-002; 版本纪律"
+E-36,A2UI,"Basic Catalog 为 18 组件 15 函数（文档写 14）",实测,"已安装的 @a2ui/web_core 0.16.1（仓库外先例的 node_modules）",D,2026-11-29,"a2ui-catalog.md"
+E-37,A2UI,"MessageProcessor 的 version 选项默认 v0.9；仅当设置 validationConfig.targetVersion 才拒收版本不符的消息",实测,"已安装的 @a2ui/web_core 0.16.1：src/processing/message-processor.js:621-623",D,2026-11-29,"IC-07; IC-09"
+E-38,A2UI,"generate_structured 仅在未设置 base_url 时发送 json_object",属实,"semantica/semantic_extract/providers.py:908-912",B,2026-11-29,"D-T11"
+E-39,方法论,"双模型协同：分歧由人终裁；模板只有 A–G",属实,"docs_zh/best-practices/本体建模-03-提示词与双模型协同.md:321,36; 本体建模-02-流水线落地.md:10,323",B,2026-11-29,"FR-024; US7"
+E-40,方法论,"文档锚定 0.6.7 而仓库为 0.8.0；时序/逻辑冲突检测已存在；StockInsight 案例目录不在仓库",属实,"pyproject.toml:9; semantica/conflicts/conflict_detector.py:818,1025; projects/",B,2026-11-29,"R7"
+E-41,种子,"FIBO 全量约 146 MB（1641 文件）；Schema.org 各 4018 个类；corporate_ontology.ttl 为 4 类",属实,"ontology_models/; cookbook/introduction/corporate_ontology.ttl",B,2026-11-29,"R8; IC-12"
+E-42,内核,"OWL 导出的 rdfs:domain/range 不读类条目 uri，而由名字经命名空间管理器重铸",属实,"semantica/ontology/owl_generator.py:192-201,290,296",A,2026-11-29,"G-12; D-T5"
+E-43,内核,"引擎版本不等于 1.0 时 base 被追加 v{版本}/",属实,"semantica/ontology/namespace_manager.py:98-100",A,2026-11-29,"引擎版本参数; D-T17"
+E-44,内核,"版本为 1.0.0 时导出的定义域与值域全部悬空在 …/v1.0.0/v1.0.0/ 下",实测（挑战者探针，规划者未复跑）,"对抗性挑战的证据视角探针",A-,2026-11-29,"G-12"
+E-45,内核,"SHACL 对列表型值域只取第一个元素",属实,"semantica/ontology/ontology_generator.py:1135-1137",A,2026-11-29,"G-7; D-T5"
+E-46,内核,"值域 {Organization, Company} 只出一条 sh:class 而计数断言通过；10 个属性产出 12 个形状",实测（挑战者探针，规划者未复跑）,"对抗性挑战的证据视角探针",A-,2026-11-29,"G-7"
+E-47,内核,"导入不提取 owl:imports；注释写入 description 而导出读 comment",属实,"semantica/ingest/ontology_ingestor.py:264-348,334; semantica/ontology/owl_generator.py:262-263",A,2026-11-29,"G-13; D-T16"
+E-48,内核,"直接往返后注释 4 → 0",实测（挑战者探针，规划者未复跑）,"对抗性挑战的证据视角探针",A-,2026-11-29,"G-13"
+E-49,内核,"空字符串与 None 一样把数值字段变为 xsd:string",属实,"semantica/ontology/property_generator.py:389-406",A-,2026-11-29,"G-4; D-T3"
+E-50,内核,"哈希种子 0/1/2/4 下值域顺序相同、仅 3 翻转",实测（挑战者探针，规划者未复跑）,"对抗性挑战的证据视角探针",A-,2026-11-29,"Test Strategy 确定性哈希"
+E-51,运行时,"sqlite3 默认在第一条写语句时才隐式开启事务",实测（挑战者探针，规划者未复跑）,"本机 Python 3.13.3",A-,2026-11-29,"事务边界; F-12"
+E-52,A2UI,"缺实现的组件只登记 unknown-type 节点并经错误通道上报一次，不写控制台；重复创建界面区域、向不存在的区域发更新会抛错",属实,"@a2ui/web_core 0.16.1：src/resolution/node-resolver.js:241-245; src/processing/message-processor.js:511-520,843,1275,1295",D,2026-11-29,"目录契约的验证; F-10"
+E-53,Explorer,"Explorer 的 WebSocket 把密钥放在查询参数里",属实,"semantica/explorer/ws.py:37-41",B,2026-11-29,"sse-events.md; F-15"
+E-54,内核,"内核有进程级单例（进度追踪器）",属实,"semantica/utils/progress_tracker.py:1617-1621; semantica/ontology/engine.py:20",B,2026-11-29,"G-16; R-12"
+E-55,内核,"仓库内已有哈希链留痕的先例",属实,"semantica/context/decision_methods.py:394-438",B,2026-11-29,"D-T14"
+E-56,Explorer,"Explorer 的国际化含 CustomTypeOptions 类型增强，使写错的键名编译失败",属实,"explorer/src/i18n/types.d.ts:3-10",B,2026-11-29,"IC-08; F-20"
+E-57,打包,"发布流程由源码包再构建 wheel，且只构建 Explorer 的前端；MANIFEST.in 尚未被本仓库改动",属实,".github/workflows/release.yml:38-69; MANIFEST.in:1",B,2026-11-29,"F-06; R-4; Q-08"
+E-58,工具链,"本机 Node 26.5.0、npm 11.17.0；@a2ui/react 的 engines 为 node >=18.0.0",实测,"本机 node --version; 已安装包 package.json",D,2026-11-29,"Technical Context; R-13"
+E-59,内核,OWL 导出器只读 subClassOf/subclassOf，不读 parent；SHACL 生成读 parent,属实,semantica/ontology/owl_generator.py:266; semantica/ontology/ontology_generator.py:1186,A,2026-11-29,导出视图; G-12; R-09
+E-60,内核,OWL 导出器以顶层 uri 为锚、按 Pascal 规则重铸名字；http(s) 值直通；类声明优先取条目 uri,属实,"semantica/ontology/owl_generator.py:177-186,192-194,366; semantica/ontology/namespace_manager.py:104-126,264-272",A,2026-11-29,导出视图; D-T19
+E-61,内核,以绝对 IRI 传入 domain/range 后导出零悬空,实测（挑战者探针，规划者未复跑）,复核轮证据视角探针,A-,2026-11-29,导出视图
+E-62,内核,版本为 1.0 时删光 domain/range、配错定义域、0 条 subClassOf 仍能通过「⊆」断言,实测（挑战者探针，规划者未复跑）,复核轮证据视角探针,A-,2026-11-29,G-12 改为往返相等
+E-63,内核,FIBO 切片直接往返 167 → 53 个三元组,实测（挑战者探针，规划者未复跑）,复核轮证据视角探针,A-,2026-11-29,导入对账; D-T20
+E-64,A2UI,重复投喂含 createSurface 的一轮会抛 INTEGRITY_ERROR 并丢同批后续消息；仅含 updateDataModel 的重复静默覆盖,实测（挑战者）+ 规划者重读 843 行,@a2ui/web_core 0.16.1：src/processing/message-processor.js:843,A-,2026-11-29,消息水位; I-14
+E-65,A2UI,渲染库不提供组件类型标注；unknown-type 节点保留声明类型，错误只在渲染时派发一次,仅挑战者报告,@a2ui/web_core 0.16.1 源码,B-,2026-11-29,目录契约的验证
+E-66,内核,SHACL 生成的 include_inherited 默认开启,仅挑战者报告,semantica/ontology/engine.py:200-284（签名默认值）,B-,2026-11-29,G-7
+E-67,内核,非 http(s) 基址被铸成 file:/// 路径；数据值域只放行 xsd: 与绝对地址；空标签回退为名字,实测（挑战者探针并给出行号，规划者未重读）,"semantica/ontology/owl_generator.py:209-214,259-261",A-,2026-11-29,导出视图; 规范形态规则 2/4/6
+E-68,内核,OWL 导出器从不写出属性注释，也不写导入声明；顶层名称只经本体头标签往返,实测（挑战者探针并给出行号，规划者未重读）,"semantica/ontology/owl_generator.py:271-322,244-245",A-,2026-11-29,D-T30
+E-69,内核,导出视图完整时引擎版本不影响结果（2.3.0 与 1.0 相同）,实测（挑战者探针，规划者未复跑）,聚焦复核证据视角探针,A-,2026-11-29,D-T17
+E-70,内核,按导出视图构造后五种格式各 23 条三元组，标识符全部等于期望,实测（挑战者探针，规划者未复跑）,聚焦复核证据视角探针,A-,2026-11-29,导出视图
+E-71,内核,FIBO 切片另一口径总数 178；初版判定树无序，25 条或 8 条落不进任何类别；按树已建模 57 而进规范形态 41,实测（挑战者探针，规划者未复跑）,聚焦复核证据视角探针,A-,2026-11-29,判定树; D-T20
+E-72,设计,初版重同步判据取项目级窗口起点，别的会话活动后恒满足,推演（挑战者报告）,—,B-,2026-11-29,D-T33

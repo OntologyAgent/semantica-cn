@@ -1,0 +1,41 @@
+# Design Decisions
+
+> Capture the rationale that would otherwise evaporate.
+
+**Prompting questions**
+- What decision was made?
+- What alternatives were considered?
+- What was the rationale — why this option over the others?
+
+---
+
+## Context
+
+产品层决策见 `spec.md` §决策记录（D-01 至 D-10）；技术层决策的完整理由见 `research.md` §决策记录（D-T1 至 D-T18）；取舍表见 `plan.md` §Key Tradeoffs。本文件只记一句话版本与后续变化。
+
+## Entries
+
+- 2026-11-29 — Decision: 工作台落在仓库内的新增同级目录（`semantica/workbench/` + `workbench/`），不扩展 Explorer。Alternatives: 扩展 Explorer；独立仓库。Rationale: 开闭原则；Explorer 绑定内存状态；独立仓库会割裂进程内调用与中文文档。
+- 2026-11-29 — Decision: 前端产物进包内 `semantica/workbench/static/`。Alternatives: `semantica/static/workbench/`。Rationale: Explorer 构建会清空共享目录；包数据模式不含子目录。
+- 2026-11-29 — Decision: 所有对 Semantica 内部模块的调用经过适配层，缺陷在适配层兜住并用金标测试钉住。Alternatives: 修改上游。Rationale: 开闭原则；上游合并零冲突。
+- 2026-11-29 — Decision: 标识符三级来源（人工术语表 → 确定性占位符 → 待命名告警）。Alternatives: 拼音转换；仅哈希；模型翻译。Rationale: 与方法论的术语归一步骤一致，不新增依赖，完全确定。
+- 2026-11-29 — Decision: 审批动作直达 REST，不经模型；风险级别只来自人工策略文件。Alternatives: 审批经对话轮次。Rationale: 模型不得出现在审批链路上。
+- 2026-11-29 — Decision: 界面数字只由服务端写入界面数据；模型输出受 schema 约束的卡片计划。Alternatives: 模型直出协议消息。Rationale: 服务端持有事实；协议错误面最小。
+- 2026-11-29 — Decision: 持久化用标准库 SQLite + 顺序迁移；对话用 SSE。Alternatives: JSON 文件（先例做法）；复用内核某模块的 SQLite 存储；WebSocket。Rationale: 事务一致性；那些存储的模式非公开契约；SSE 自带重连续传。
+- 2026-11-29 — Decision: 审批卡的九张卡面状态对应持久化状态加推导态。Alternatives: 九个都持久化。Rationale: 「最后两分钟」依赖时钟、「他人已处理」依赖查看者，持久化会立刻过时。
+- 2026-11-29 — Decision: 宪章例外 E-1（`@a2ui/*`）、E-2（Playwright 与 axe）、E-3（`workbench` 依赖组）显式申报，到期标准为 M4 收尾复核。Alternatives: 默默引入。Rationale: 宪章要求例外必须含理由与到期标准。
+- 2026-11-29（对抗性挑战后）— Decision: 「依据是否变化」由项目指针（当前草稿、当前已发布版本）判定；发布即以目标快照整体替换当前已发布版本。Alternatives: 比较快照哈希（恒真）；把差异叠加到已发布版本（并发时静默覆盖）；持久化一个「已失效」状态（与指针裂脑）。Rationale: 快照不可变，会变的只有指针；整体替换可由指针守卫判定。
+- 2026-11-29（对抗性挑战后）— Decision: 身份只由每请求出示的密钥确定；本地预置身份各持独立密钥。Alternatives: 单个默认身份加「身份帽子」请求头。Rationale: 可被代为切换的身份让职责分离与审计归属都只是界面约定。
+- 2026-11-29（对抗性挑战后）— Decision: 审计表带哈希链并由数据库触发器拒绝改写；被拒操作在回滚后独立事务留痕。Alternatives: 仓储不暴露更新方法。Rationale: 约定挡不住直接改库与迁移重写；仓库已有哈希链先例。
+- 2026-11-29（对抗性挑战后）— Decision: 事件先落库再下发，项目内单调编号；分会话流与项目流。Alternatives: 内存重放缓冲加 `{纪元}:{序号}`。Rationale: 重启与溢出时内存缓冲静默缺失；持久化后编号不回退，不需要纪元。
+- 2026-11-29（对抗性挑战后）— Decision: 导出完整性按解析后的图逐项核对，而不是数个数；引擎固定以 `version="1.0"` 构造。Alternatives: 属性形状数量断言。Rationale: 数量拦不住多值域截断，预期计数本身也不成立；项目版本号进内核会让定义域与值域悬空。
+- 2026-11-29（对抗性挑战后）— Decision: 导入模式保留原标识符，由适配层自行提取导入声明与注释。Alternatives: 依赖内核导入器的输出；对导入件也重铸标识符。Rationale: 内核不提取导入声明、注释存取字段不一致；重铸会覆盖公共标识符。
+- 2026-11-29（对抗性挑战后）— Decision: L2/L3 动作不挂起运行；发布恒为独立动作。Alternatives: 运行进入「等待批准」并在批准后续跑。Rationale: 挂起的运行没有明确的唤醒者与执行身份，且会把批准与发布合并。
+- 2026-11-29（对抗性挑战后）— Decision: `MANIFEST.in` 纳入允许改动的既有文件清单。Alternatives: 只靠 `pyproject.toml` 的包数据模式。Rationale: 发布流程由源码包再构建 wheel；是否必需未经实际构建验证，以解包断言实测为准（Q-08）。
+- 2026-11-29（第二轮修订）— Decision: 导出前构造导出视图（绝对 IRI、`subClassOf` 由 `parent` 映射），导出后做两道核对——标识符与期望逐一相等、重新导入后哈希相等。Alternatives: 直接调用内核导出器并数个数；只做往返哈希。Rationale: 导出器以顶层 `uri` 为锚按 Pascal 规则重铸名字、只读 `subClassOf`；数量断言拦不住截断；只做往返哈希发现不了悬空 IRI（规范形态的哈希基于本地名）。
+- 2026-11-29（第二轮修订）— Decision: 导入只把类与属性纳入建模，其余三元组按六条判定树计入封闭类别，`已建模 + 未建模 = 总数`。Alternatives: 承诺「往返不丢三元组」；把差额写成「可解释」。Rationale: FIBO 切片直接往返丢 129 条三元组，前者不可达，后者不可证伪。
+- 2026-11-29（第二轮修订）— Decision: 助手文本不逐字流式，整段校验与占位符填充后下发。Alternatives: 保留 `message.delta`。Rationale: 逐字流式让文本里的数字无法带来源。
+- 2026-11-29（第二轮修订）— Decision: 卡面状态只在服务端一处推导并按查看者下发；前端只渲染与倒计时。Alternatives: 前端再写一份推导。Rationale: 两份实现必有一份缺测试归属。
+- 2026-11-29（第二轮修订）— Decision: 历史与事件以消息的事件水位衔接；事件编号来自每项目的持久计数器。Alternatives: 用消息序号当游标；按保留窗口最大值分配编号。Rationale: 同一批协议消息既在历史里又可能在窗口内，重复投喂会抛完整性错误或静默覆盖；按最大值分配会在清理后回退。
+- 2026-11-29（第二轮修订）— Decision: 风险策略只经人工编辑的文件，没有修改接口；加载与变更写审计。未鉴权请求的失败不进审计链。Alternatives: 提供修改策略的接口；所有失败都写审计。Rationale: 该接口在本地模式下审批链不可达；只增不删的审计表会被任意网页刷写。
+- 2026-11-29（第二轮修订）— Decision: `source_names` 与 `entity_count` 不参与内容哈希。Alternatives: 把溯源字段序列化进 OWL。Rationale: 它们不出现在任何文件里，参与哈希则往返核对必然失败；由 `term_map_hash` 覆盖溯源。

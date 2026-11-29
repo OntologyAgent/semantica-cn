@@ -1,6 +1,6 @@
 # Data Model: 本体建模工作台
 
-**Mission**: ontology-workbench-01M8K940 | **Date**: 2026-11-29（同日按两轮对抗性挑战返工） | **Spec**: [spec.md](./spec.md) §Key Entities | **Plan**: [plan.md](./plan.md) §Engineering Alignment
+**Mission**: ontology-workbench-01M8K940 | **Date**: 2026-11-29（同日经三轮对抗性挑战与按 `ai-admin-ui` 任务台模型的人在环上返工） | **Spec**: [spec.md](./spec.md) §Key Entities | **Plan**: [plan.md](./plan.md) §Engineering Alignment
 
 ## 关系总览
 
@@ -11,7 +11,11 @@ erDiagram
   PROJECT ||--o{ SNAPSHOT : has
   PROJECT ||--o{ PROPOSAL : has
   PROJECT ||--o{ RUN : has
-  PROJECT ||--o{ CONVERSATION : has
+  PROJECT ||--o{ THREAD : has
+  PROJECT ||--o{ DELEGATION_GRANT : has
+  RUN ||--|| THREAD : has
+  RUN ||--|| PLAN : follows
+  RUN ||--o{ USAGE : records
   PROJECT ||--o{ EVENT_LOG : has
   SNAPSHOT ||--o{ QUALITY_REPORT : evaluated_by
   SNAPSHOT ||--o| IMPORT_CENSUS : accounted_by
@@ -20,20 +24,24 @@ erDiagram
   PROPOSAL }o--|| SNAPSHOT : target
   PROPOSAL ||--o{ DECISION : has
   PROPOSAL ||--o| PUBLISHED_VERSION : produces
+  PROPOSAL }o--o| RUN : suspends
+  PROPOSAL ||--o| EXECUTION_GRANT : authorized_by
+  PROPOSAL ||--o{ EVIDENCE_VERSION : has
   RUN ||--o{ RUN_STEP : has
   RUN ||--o{ TOOL_CALL : has
-  CONVERSATION ||--o{ MESSAGE : has
+  THREAD ||--o{ MESSAGE : has
   MESSAGE }o--o| RUN : triggers
 ```
 
 存储分工：**SQLite** 存下面全部实体行的元数据与状态；**内容寻址工件库**存大体量、不可变的内容（本体的规范形态、导入原件、导出文件、报告全文）。行里只放工件的哈希引用。
 
-四个设计约定（对应计划的 I-2、I-6、I-10、I-14）：
+五个设计约定（对应计划的 I-2、I-6、I-10、I-14、I-11）：
 
 1. **会变的是指针，不是快照。** 项目只有「当前草稿」与「当前已发布版本」两个指针；提案的依据是否变化，看这两个指针是否仍指向提案绑定的快照。
 2. **审计靠约束与哈希链，不靠约定。** 首个迁移就带上拒绝改写的触发器；只有已认证身份的操作进审计链。
 3. **显示态不持久化，且只在服务端推导。** 项目生命周期、审批卡的「数据已变化/最后两分钟/他人已处理」、步骤的「等待批准」都由服务端的单一函数按当前查看者算出并下发。
 4. **历史与事件以水位衔接。** 每条消息记录它覆盖到的事件编号，重连时以它为续传起点。
+5. **暂停是一种状态，不是一个结束。** 运行在需要人拍板的步骤之前停下，计划与游标都持久化；批准后以批准者身份执行该步骤一次并继续。
 
 ## Entity 1: Project（项目）
 
@@ -172,6 +180,14 @@ erDiagram
 | id | ULID | 主键 |
 | project_id | ULID | 外键 |
 | title | str | 非空 |
+| kind | enum | `change_set`（变更集：本体差异，如发布）\| `action`（单个不可逆或对外的动作）\| `plan`（L3 的整体计划） |
+| run_id | ULID \| None | 外键 → Run；由任务的 L2/L3 步骤产生时有值 |
+| step_seq | int \| None | 暂停在运行的哪一步之前 |
+| evidence_version | int | 依据版本，从 1 起；重新计划或采用新依据时递增 |
+| required_role | enum | 执行该动作所需的角色（如 `publisher`）；批准者必须持有它 |
+| what | str | 「要做什么」的说明文字（模板或模型写）；数量不写在文字里 |
+| impact | json | 「影响什么」的结构化数据：数量、是否可撤回、下游 |
+| basis | json | 「凭什么」：来自哪一步、排除了什么、依据工件的引用 |
 | base_snapshot_id | ULID \| None | 外键；变更所依据的版本（通常为当前已发布版本对应的快照）；首次发布时为空 |
 | target_snapshot_id | ULID | 外键；变更后的版本 |
 | diff_id | ULID | 外键 → Diff |
@@ -179,7 +195,7 @@ erDiagram
 | risk_level | enum | `L2` \| `L3`，取自策略文件 |
 | required_approvals | int | 由风险级别决定（L2 为 1，L3 为 2） |
 | impact | json | 后端计算：变更的类数与属性数、受影响实例数、下游引用 |
-| state | enum | 持久化状态：`draft` \| `proposed` \| `approved` \| `rejected` \| `revised` \| `stopped` \| `published` \| `timed_out` |
+| state | enum | 持久化状态：`draft` \| `proposed` \| `approved` \| `rejected` \| `revised` \| `stopped` \| `executed` \| `timed_out`。`executed` 表示已被执行一次（变更集类即已发布） |
 | author_id | ULID | 外键 → Identity |
 | submitted_at | datetime(UTC) \| None | |
 | deadline_at | datetime(UTC) \| None | `submitted_at + 超时`（默认 15 分钟）；只约束 `proposed` 阶段的批准 |
@@ -197,30 +213,36 @@ erDiagram
 | 目标已不是当前草稿 | `project.draft_head_snapshot_id != target_snapshot_id` | `proposed`、`approved` 均视为「数据已变化」 |
 | 基线已不是当前已发布版本 | 已有已发布版本时，其对应快照 `!= base_snapshot_id`；或首次发布的提案在发布前项目已经有了已发布版本 | `approved` 的发布被拒绝，回到「数据已变化」 |
 
-**持久化迁移**（守卫全部在写事务内求值）：
+**持久化迁移**（守卫全部在写事务内求值）
 
 | 迁移 | 守卫 |
 |------|------|
-| `draft → proposed` | 角色为建模者且为作者；差异非空；目标快照质量门通过；当前草稿仍是目标快照；项目已有已发布版本时必须提供基线 |
-| `proposed → approved` | 来自**互不相同**、且都不是作者的评审者的批准决定数达到 `required_approvals`；未超时；当前草稿仍是目标快照 |
-| `proposed → rejected` | 角色为评审者且非作者；未超时 |
-| `proposed → revised` | 角色为评审者且非作者；附修改说明 |
+| `draft → proposed` | 角色为建模者且为作者（任务内的步骤以发起者为作者）；差异或动作非空；目标快照质量门通过；当前草稿仍是目标快照；项目已有已发布版本时变更集必须提供基线 |
+| `proposed → approved` | 来自互不相同、且都不是作者的评审者的批准决定数达到 `required_approvals`，且至少一名批准者持有 `required_role`；未超时；当前草稿仍是目标快照（或已采用新依据版本） |
+| `proposed → rejected` | 角色为评审者且非作者；未超时；运行停止且不可继续 |
+| `proposed → revised` | 「改一下」：附参数修改；所属运行进入重新计划 |
+| `revised → proposed` | 重新计划完成：依据版本递增，写明改了什么 |
 | `proposed → timed_out` | `now > deadline_at`（读写时惰性求值，后台任务兜底落盘） |
-| `proposed → stopped` | 作者 |
-| `approved → published` | 角色为发布者；两个指针未变（首次发布：项目仍无已发布版本）；质量报告仍针对目标快照且通过 |
-| `revised → draft`、`rejected → draft`、`stopped → draft` | 任何时候 |
+| `proposed → stopped` | 用户停止运行 |
+| `timed_out → proposed`、`stopped → proposed` | 「从这里继续」：重新校验依据（指针未变、质量报告仍有效），给出新的停止时刻 |
+| `approved → proposed`（采用新依据版本） | 等待或已批准期间依据有了新版本且用户采用：目标更新、依据版本递增、此前的批准作废（旧决定保留为记录并标记为已被取代） |
+| `approved → executed` | 凭一次性执行授权执行一次（达到所需人数的批准在同一事务里产生，绑定提案、依据版本与执行身份）；两个指针仍指向依据快照；执行身份仍持有 `required_role`；同一提案只执行一次（唯一约束） |
+| `revised → draft`、`rejected → draft` | 任何时候 |
+
+**数据已变化**：等待期间若项目指针不再指向依据快照，运行引擎重算当前草稿相对当前已发布版本的差异与质量报告，作为新的依据版本（`evidence_version + 1`）附在提案上并保留旧版本。用户「查看变化」后可以「采用新版本」——提案的目标更新为新草稿、基线同步为当前已发布版本、回到等待并作废此前的批准——或维持原状（批准不可用并写明原因）。批准绑定具体的依据版本。
+
 
 **卡面九态的推导**（服务端 `domain/display_state.py` 的单一函数；输入为提案、项目指针、当前时间、当前查看者；**按下面的顺序取首个命中**，任何组合都有定义）：
 
 | 序 | 命中条件 | 卡面状态 |
 |----|----------|----------|
-| 1 | `state ∈ {proposed, approved}` 且任一指针已变 | 数据已变化 |
+| 1 | `state ∈ {proposed, approved}` 且任一指针已变且用户尚未采用新依据版本 | 数据已变化 |
 | 2 | `state = revised` | 已修改 |
 | 3 | `state = timed_out` | 超时停止 |
 | 4 | `state = stopped` | 用户停止 |
 | 5 | `state = rejected` 且当前查看者是决定者 | 已拒绝 |
-| 6 | `state ∈ {approved, published}` 且当前查看者是批准者之一 | 已批准（`published` 另附「已发布」） |
-| 7 | `state ∈ {rejected, revised, approved, published}` 且当前查看者不是任何决定者 | 他人已处理 |
+| 6 | `state ∈ {approved, executed}` 且当前查看者是批准者之一 | 已批准（`executed` 另附「已发布」） |
+| 7 | `state ∈ {rejected, revised, approved, executed}` 且当前查看者不是任何决定者 | 他人已处理 |
 | 8 | `state = proposed` 且当前时间 ≥ `final_minutes_at` | 最后两分钟 |
 | 9 | `state = proposed` | 等待 |
 
@@ -237,6 +259,8 @@ erDiagram
 | note | str \| None | |
 | evidence_base_snapshot_id | ULID \| None | 决定时的基线快照 |
 | evidence_target_snapshot_id | ULID | 决定时的目标快照 |
+| evidence_version | int | 决定所针对的依据版本 |
+| superseded | bool | 采用新依据版本后，旧决定被标记为已被取代（只作记录，不再计数） |
 | assurance | enum | 保证级别标记：`local`（本地模式） |
 | policy_hash | str | 决定时风险策略文件的哈希 |
 | created_at | datetime(UTC) | |
@@ -257,20 +281,39 @@ erDiagram
 
 **发布语义**：`project.published_head_version_id` 指向本行，即以 `snapshot_id` **整体替换**当前已发布版本；不把差异叠加到旧版本上。
 
-## Entity 11: Run（运行）、Entity 12: RunStep（步骤）与 ToolCall（工具调用）
+## Entity 11: Plan（计划）、Entity 12: Run（运行）与 RunStep（步骤）、ToolCall（工具调用）
+
+| Plan 字段 | 类型 | 约束 |
+|-----------|------|------|
+| id | ULID | 主键 |
+| run_id | ULID | 外键 → Run |
+| goal | str | 一句话目标 |
+| steps | json | `[{seq, title, tool, action_class, risk_level, requires_approval, reentrant, effect_probe, safe_point}]`，按序；不可重入的步骤必须声明 `effect_probe`（如何探测其效果是否已发生），否则不得进入计划 |
+| tools | json | 计划用到的工具清单（标出需要批准的） |
+| impact | json | 影响范围：对象数 |
+| estimates | json | 预计耗时与费用；`is_estimate` 恒为真 |
+| source | enum | `model`（模型拟定）\| `template`（任务模板）\| `scripted`（脚本化助手） |
+| approved_by | ULID \| None | L3 计划批准所对应的提案 |
+| created_at | datetime(UTC) | |
 
 | Run 字段 | 类型 | 约束 |
 |----------|------|------|
 | id | ULID | 主键 |
 | project_id | ULID | 外键 |
-| kind | enum | `generate` \| `import` \| `grow` \| `quality` \| `shacl_validate` \| `competency_check` \| `dual_model` \| `chat_turn` |
-| trigger | enum | `ui` \| `api` \| `chat` |
-| status | enum | `queued` \| `running` \| `completed` \| `partial` \| `failed` \| `stopped`——**没有「等待批准」** |
-| current_step | int \| None | |
-| params | json | 已脱敏的参数 |
+| kind | enum | `generate` \| `import` \| `grow` \| `quality` \| `shacl_validate` \| `competency_check` \| `dual_model` \| `chat_turn` \| `page_task`（页内 AI 发起的任务） |
+| trigger | enum | `console`（任务台）\| `inpage`（页内 AI）\| `page`（项目页面的按钮）\| `api` |
+| status | enum | `queued` \| `planning` \| `running` \| `waiting_approval` \| `replanning` \| `paused` \| `stopped` \| `failed` \| `completed` \| `partial` \| `handed_off` |
+| plan_id | ULID \| None | 外键 → Plan |
+| cursor | int | 下一个要执行的步骤序号；序号小于它的步骤都已完成 |
+| suspended_step | int \| None | 暂停在哪一步之前 |
+| proposal_id | ULID \| None | 正在等待的提案 |
+| pause_reason | enum \| None | `awaiting_approval` \| `budget_exhausted` \| `budget_unknown` \| `no_progress` |
+| stop_reason | enum \| None | `rejected` \| `approval_timeout` \| `by_user` \| `canceled` |
+| initiated_by | ULID | 外键 → Identity（发起者） |
 | policy_hash | str | 本次执行所依据的风险策略文件哈希 |
 | source_fingerprints | json | 本次运行读取的来源及其内容指纹 |
-| conversation_id | ULID \| None | 由对话触发时非空 |
+| thread_id | ULID \| None | 外键 → Thread |
+| summary | json \| None | 结束小结：做了多少、跳过多少、耗时、费用、影响的对象、建议的后续 |
 | error | json \| None | `{code, message, retryable}` |
 | started_at / finished_at | datetime(UTC) \| None | |
 
@@ -279,11 +322,17 @@ erDiagram
 | id | ULID | 主键 |
 | run_id | ULID | 外键 |
 | seq | int | 运行内从 1 递增 |
-| step | str | 9 步流水线的步骤名或工具步骤名 |
-| status | enum | `not_started` \| `running` \| `completed` \| `partial` \| `failed` \| `skipped` \| `stopped` |
-| conclusion | str \| None | 一行结论，不含符号前缀 |
-| evidence_ref | str \| None | 工件哈希或记录引用 |
-| proposal_id | ULID \| None | 该步骤创建的提案（如有） |
+| title | str | 步骤标题（名词短语） |
+| tool_name | str \| None | 工具注册表中的名称 |
+| status | enum | `not_started` \| `running` \| `completed` \| `partial` \| `failed` \| `skipped` \| `stopped`——「等待批准」是推导态：`run.suspended_step == seq` |
+| conclusion | str \| None | 一行结论；其中的数字来自 `result` |
+| result | json \| None | 结构化结果：`{found, skipped, reason, …}` |
+| artifacts | json | 这一步产生的产物引用 `[{artifact_hash, kind}]` |
+| duration_ms | int \| None | |
+| attempts | int | 重试次数 |
+| executed_by | ULID \| None | 外键 → Identity；L0/L1 步骤为发起者，被批准的步骤为持有 `required_role` 的批准者 |
+| proposal_id | ULID \| None | 该步骤等待的提案 |
+| skip_reason | str \| None | |
 | started_at / finished_at | datetime(UTC) \| None | |
 
 | ToolCall 字段 | 类型 | 约束 |
@@ -292,49 +341,61 @@ erDiagram
 | run_id | ULID | 外键 |
 | step_seq | int | 外键 → RunStep |
 | tool_name | str | 工具注册表中的名称 |
-| risk_level | enum | `L0`–`L3`，执行时从策略文件解析 |
+| risk_level | enum | `L0`–`L3`，执行时从策略文件与放权授权解析 |
 | policy_hash | str | |
 | args | json | 已脱敏；只含标识符，不含路径 |
 | result_ref | str \| None | 工件哈希 |
-| status | enum | `completed` \| `failed` \| `denied` |
+| status | enum | `in_progress` \| `completed` \| `failed` \| `denied` |
 | duration_ms | int | |
 | created_at | datetime(UTC) | |
 
 **不变量**：
-- 进程启动时把所有非终态运行标记为 `failed`（`error.code = "interrupted"`），覆盖强制终止后的残留。
-- 步骤行 8 态中的「等待批准」是显示态：步骤关联着处于 `proposed` 的提案时显示为等待批准。
-- L2/L3 动作不挂起运行：对应的工具调用以 `denied` 结束并记录创建的 `proposal_id`；发布恒为独立动作。
-- 步骤的「部分完成」必须附带说明被跳过或失败的数量。
-- 同一会话同时至多一个运行（数据库唯一约束）；失败的轮次也写一条助手消息，使事件水位前进。
+- 运行的状态只由运行引擎改变；进入 `waiting_approval` 的同一事务里创建提案并写入停止时刻；离开它只能因为对应提案的决定、超时或停止（计划 I-11）；`planning` 进入 `waiting_approval` 只因 L3 的计划批准。
+- 暂停的运行不执行任何步骤。进程重启：`queued`、`running`、`replanning` 标记为 `failed(interrupted)`；`planning`、`waiting_approval`、`paused`、`stopped`、`failed`、`handed_off` 原样保留；之后按计划的恢复表处理被中断的步骤——先探测不可重入步骤的效果是否已经发生，再补记、重做或标记失败。截止时刻按原值生效（停机期间已过期的转为超时停止），无进展计时从最后一个事件起算。
+- 续跑以 `cursor` 为准：序号小于游标的步骤不重跑；不可重入步骤必须声明效果探测，没有声明的不得进入计划；无法判定效果时标记为失败并交给人工。
+- 同一提案至多执行一次（`executed` 的唯一约束，且每枚执行授权只能用一次）；被批准的步骤凭一次性执行授权执行，执行身份取投出最后一票合格批准、持有 `required_role` 的人；审计记录发起者、批准者、执行身份、触发执行者与依据版本。
+- 重试策略：首次立即重试，之后 2/4/8 秒退避，最多 3 次；用尽则运行 `failed` 并保留现场。
+- 用户停止在步骤的安全点生效（`safe_point`）；等待审批时停止，提案转为 `stopped`。
+- 预算用满在下一步开始前暂停（`paused`，原因 `budget_exhausted`），每次模型调用之前也检查预算，已批准的单步执行完；任何一次调用的用量缺失时预算状态为「未知」，同样暂停（原因 `budget_unknown`），由人决定是否按已知部分继续并写审计；超过配置时长没有新事件暂停（原因 `no_progress`）。
+- 步骤的「部分完成」必须附带说明被跳过或失败的数量，并在后面的步骤或审批卡里交代。
+- 同一线程同时只处理一条输入（`active_input_id` 的唯一约束）；追加要求按运行状态处置（见计划 §输入旁路按运行状态的处理）；失败的输入也写一条助手消息，使事件水位前进。
 
-## Entity 13: Conversation（会话）、Entity 14: Message（消息）、Entity 15: EventLog（事件日志）
 
-| Conversation 字段 | 类型 | 约束 |
-|-------------------|------|------|
+## Entity 13: Thread（线程）、Entity 14: Message（消息）、Entity 15: EventLog（事件日志）
+
+任务台没有聊天记录流：线程挂在一次运行（输入旁路）或一个页面上（页内问答），保存用户说的话与助手的回答。
+
+| Thread 字段 | 类型 | 约束 |
+|-------------|------|------|
 | id | ULID | 主键 |
 | project_id | ULID | 外键 |
-| title | str | 默认取首条用户消息的前 20 字 |
+| scope | enum | `run`（运行的输入旁路）\| `page`（页内问答） |
+| run_id | ULID \| None | `scope = run` 时非空且唯一 |
+| page_key | str \| None | `scope = page` 时非空：页面与视图的标识；`(project_id, page_key)` 唯一 |
 | created_by | ULID | 外键 |
+| active_input_id | ULID \| None | 正在处理的输入；唯一约束保证同一线程同时只处理一条 |
 | created_at | datetime(UTC) | |
 
 | Message 字段 | 类型 | 约束 |
 |---------------|------|------|
 | id | ULID | 主键 |
-| conversation_id | ULID | 外键 |
-| seq | int | 会话内递增，**只用于排序，不作续传游标** |
-| role | enum | `user` \| `assistant` |
+| thread_id | ULID | 外键 |
+| seq | int | 线程内递增，**只用于排序，不作续传游标** |
+| role | enum | `user` \| `assistant` \| `system` |
+| kind | enum | `append`（追加要求）\| `question`（追问）\| `edit_request`（等待审批时说怎么改）\| `answer` \| `failure`（固定的失败说明）\| `notice` |
 | content | str | Markdown 文本；渲染时禁用原始 HTML、图片与可导航链接 |
 | sources | json \| None | 助手消息：`{占位符: {artifact, path, value}}` |
-| run_id | ULID \| None | 由本轮触发的运行 |
-| a2ui_messages | json | 本轮下发的协议消息原样保存（重建界面的依据） |
+| run_id | ULID \| None | 由本条消息触发的运行或步骤 |
+| a2ui_messages | json | 本条消息下发的协议消息原样保存（重建界面的依据） |
 | through_event_seq | int | 本条消息所覆盖到的事件编号；与 `a2ui_messages` 同一写事务 |
 | created_at | datetime(UTC) | |
+
 
 | EventLog 字段 | 类型 | 约束 |
 |----------------|------|------|
 | seq | INTEGER | 主键；**项目内**单调递增，来自每项目的持久计数器 |
 | project_id | ULID | |
-| conversation_id | ULID \| None | 会话流事件非空；项目流事件为空 |
+| stream_id | ULID \| None | 运行流或线程流事件为对应的运行或线程标识；项目流事件为空 |
 | event_type | str | 见 `contracts/sse-events.md` |
 | payload | json | 只含服务端事实，不含按查看者裁剪的数据 |
 | created_at | datetime(UTC) | |
@@ -342,10 +403,10 @@ erDiagram
 另有 `event_counters(project_id PRIMARY KEY, last_seq)` 表：分配编号只在其中递增，**清理旧事件不触碰它**。
 
 **不变量**：
-- 事件先落库再下发；SSE 的 `id` 就是 `seq`；编号永不回退。
+- 事件先落库再下发；SSE 的 `id` 就是 `seq`；编号永不回退。步骤事件（`step.started`、`step.finished`）携带结构化结果与产物引用，结论文字在服务端由模板或模型生成。
 - 保留窗口有界（默认每项目 5000 条或 7 天），是项目级的；缺口判据按流计算——会话流取该会话在窗口内的最早事件编号，项目流不做重放。客户端水位小于该起点减一时，服务端先发 `resync.required`；客户端以消息表与提案表为事实重建界面，并以 `max(新消息的水位, 起点编号 − 1)` 续接。
 - 客户端重放历史后以 `through_event_seq` 的最大值作为续传起点，丢弃编号不大于它的全部事件——同一批协议消息既在历史里、又可能落在保留窗口内，不丢弃就会重复投喂。
-- 提案与指针变化写入项目流（`conversation_id` 为空），各客户端据此重新获取按查看者计算的卡面状态。
+- 提案、指针与运行状态的变化写入项目流（`stream_id` 为空），各客户端据此重新获取按查看者计算的卡面状态、运行状态与队列。
 
 ## Entity 16: ExportBundle（交付包）、Entity 17: AuditEvent（审计事件）、Entity 18: Identity（身份）
 
@@ -389,22 +450,94 @@ erDiagram
 - AuditEvent 只增不改不删：仓储层不提供更新与删除方法，**且**数据库触发器拒绝 `UPDATE` 与 `DELETE`；哈希链使绕过触发器的改动可被校验发现。
 - 未通过鉴权的请求（无效密钥、主机或来源不被允许）**不产生审计行**，只进有界的运行日志（带限流）；否则任意网页都能向一张只增不删的表刷写。
 - 已认证身份被拒绝或失败的操作，在业务事务回滚之后以**独立事务**写入审计，因此不会随回滚丢失。
+- 批准与执行类事件同时记录发起者、批准者、执行者与依据版本；没有合格执行者的批准请求被拒绝并留痕。
 - 风险策略是人工编辑的文件，没有修改它的接口。服务启动时把它的哈希写入审计（`policy.loaded`）；运行期间检测到文件变化时写入 `policy.changed_on_disk`（含前后哈希）并重新加载。
 - 身份只由请求出示的密钥确定；密钥明文只在首次生成时打印一次，不落库、不写日志、不进地址。
-- 本地模式预置建模者、评审者、发布者三个身份；职责分离（批准人 ≠ 作者）照常生效，单人需换用另一把密钥才能走完审批。需要两名互不相同评审者的最高级动作在评审身份不足时被拒绝。
+- 本地模式预置建模者、评审者、发布者三个身份，其中发布者同时具备评审者角色（否则本地无人能批准发布）；职责分离（批准人 ≠ 作者）照常生效，单人需换用另一把密钥才能走完审批。需要两名互不相同评审者的最高级动作在评审身份不足时被拒绝。
 
+## Entity 19–21: Usage（用量）、Budget（预算）、DelegationGrant（放权授权）
+
+| Usage 字段 | 类型 | 约束 |
+|------------|------|------|
+| run_id | ULID | 联合主键、外键 |
+| step_seq | int | 联合主键 |
+| attempt | int | 联合主键；每次重试各记一行 |
+| prompt_tokens / completion_tokens | int \| None | 取自提供商返回的用量记录；缺失为空 |
+| cost | decimal \| None | 按配置单价折算 |
+| currency | str | 币种 |
+| recorded_at | datetime(UTC) | |
+
+| Budget 字段 | 类型 | 约束 |
+|------------|------|------|
+| project_id | ULID | 联合主键、外键 |
+| period | str | 联合主键，`YYYY-MM` |
+| limit_amount | decimal | 本期上限；为空表示不设预算 |
+| currency | str | |
+| updated_by / updated_at | ULID / datetime(UTC) | |
+
+| DelegationGrant 字段 | 类型 | 约束 |
+|-----------------------|------|------|
+| project_id | ULID | 联合主键、外键 |
+| action_class | str | 联合主键；策略文件里标为可委托的同一类 L2 动作 |
+| initiator_id | ULID | 联合主键、外键 → Identity；授权只对这一个发起者生效 |
+| per_run_cap | int | 每次运行里自动执行的次数上限，超过即恢复出卡 |
+| granted_by | ULID | 外键 → Identity；只能是人 |
+| granted_at | datetime(UTC) | |
+| revoked_by / revoked_at | ULID \| None / datetime(UTC) \| None | |
+
+**不变量**：
+- 费用只取提供商返回的用量记录；每次重试各记一行；缺失时界面显示缺失，不估算。成本条显示的是实测，计划预览里的才是估计。
+- 本期已用金额由用量记录求和得到（派生，不存储）；任何一次调用的用量缺失时预算状态为「未知」，不把缺失当零；达到上限时运行在下一步开始前或下一次模型调用之前暂停。工作区总上限在工作区配置文件里，项目预算不得超过它。
+- 同一线程同时至多一个未处理完的输入（`active_input_id` 的唯一约束）。
+- 可委托与否由策略文件按动作类标明；不可逆的动作类与 L3 不可委托。连续批准的计数由决定记录派生（同一发起者、同一动作类、无撤销），任何一次拒绝即清零。授权只免除批准人数：提案与执行入口不变，执行身份为发起者且必须持有 `required_role`，否则照旧出卡；每次运行有次数上限。有效级别在每一步开始的同一事务里求值；动作类由服务端按工具名从策略解析；模型不能开关也不能影响。
+- 授权只能由人在审批卡脚注或治理页显式开启；开启与关闭都写入审计；关闭立即生效。
+
+## Entity 22–23: ExecutionGrant（执行授权）、EvidenceVersion（依据版本）
+
+身份只由请求出示的密钥确定，而后台引擎执行被批准的步骤时没有批准者的密钥。执行授权就是让「以批准者身份执行」有据可依的那个对象。
+
+| ExecutionGrant 字段 | 类型 | 约束 |
+|---------------------|------|------|
+| id | ULID | 主键 |
+| proposal_id | ULID | 外键 → Proposal；每个提案每个依据版本至多一枚未作废的授权 |
+| evidence_version | int | 授权所针对的依据版本；依据版本变化即作废 |
+| executed_as | ULID | 外键 → Identity：执行身份，取投出最后一票合格批准、持有 `required_role` 的人 |
+| granted_by | ULID | 外键 → Identity：投出最后一票合格批准的人 |
+| created_at | datetime(UTC) | 与达到所需人数的批准同一事务 |
+| used_at | datetime(UTC) \| None | 被唯一的执行函数取用的时刻；非空即不可再用 |
+| voided_reason | str \| None | 作废原因（依据变化、提案被拒绝或停止、执行身份失去角色） |
+
+| EvidenceVersion 字段 | 类型 | 约束 |
+|----------------------|------|------|
+| proposal_id | ULID | 联合主键、外键 |
+| version | int | 联合主键，从 1 起 |
+| base_snapshot_id | ULID \| None | 该版本所指的基线 |
+| target_snapshot_id | ULID | 该版本所指的目标 |
+| diff_id | ULID | 外键 → Diff |
+| quality_report_id | ULID | 外键 → QualityReport |
+| change_note | str \| None | 相对上一版本改了什么 |
+| created_at | datetime(UTC) | |
+
+**不变量**：
+- 执行授权与「达到所需人数」的那条决定在同一事务里产生；只有唯一的执行函数能取用它；取用时复核授权未用、依据版本仍是提案的当前版本、执行身份仍持有 `required_role`，任一不满足即作废并写审计。
+- 从页面点「发布」的人是触发执行者（记录在审计里），执行身份仍取自授权；页面上的人若不是任何一枚有效授权的执行身份，只能看到状态，不能触发执行。
+- 采用新的依据版本会让提案回到 `proposed`、作废既有授权，并把此前的决定标记为已被取代。
 ## 事务边界（原子性）
 
 | 操作 | 事务外（可重入） | 事务内（显式「立即」事务，守卫在事务内复核） |
 |------|------------------|------------------------------------------------|
 | 保存快照 | 写工件：临时文件 → 计算哈希 → 原子改名；命中时重算校验 | 插入 Snapshot 行（唯一约束去重）；更新 `draft_head`；审计 |
-| 提交/批准/拒绝 | — | 复核指针、角色、截止时间、批准人互异；写 Decision；更新 Proposal；写事件；审计 |
-| 发布 | 先写全部交付工件并逐一校验 | 单次提交：写 PublishedVersion、更新 `published_head` 与 Proposal、写事件、更新运行终态、审计 |
-| 运行结束 | 运行期间的中间步骤各自短事务提交 | 更新 Run/RunStep 终态；审计 |
-| 一轮对话的消息 | — | 写 Message（含 `a2ui_messages` 与 `through_event_seq`）；事件日志的写入与消息行在同一事务 |
+| 发起运行 | — | 写 Plan 与 Run（`queued` 或 `planning`）；事件；审计 |
+| 进入暂停 | — | 复核该步骤的风险级别来自策略；写 Proposal（`proposed`）与停止时刻；Run → `waiting_approval` 并写 `suspended_step`；事件；审计 |
+| 批准 / 改一下 / 拒绝 | — | 复核指针、角色、批准人互异、`required_role`、截止时间、依据版本；写 Decision；更新 Proposal；达到所需人数时在同一事务里产生一次性执行授权；改 Run 状态或进入 `replanning`；写事件；审计 |
+| 执行被批准的步骤 | 先落盘并校验该步骤的工件 | 凭一次性执行授权执行一次（唯一的执行函数；执行前复核授权未用、依据未变、执行身份仍持有角色）：Run → `running` 并推进游标；授权标记已用；Proposal → `executed`（唯一约束）；变更集类同时写 PublishedVersion、更新 `published_head`；审计记录执行身份与触发执行者 |
+| 发布（从页面） | 先写全部交付工件并逐一校验 | 单次提交：与上一行同一个执行入口与同一套守卫 |
+| 运行结束 | 运行期间的中间步骤各自短事务提交 | 更新 Run 终态与 `summary`；写事件；审计 |
+| 一条线程消息 | — | 写 Message（含 `a2ui_messages` 与 `through_event_seq`）；事件日志的写入与消息行在同一事务 |
 | 被拒或失败的操作 | 业务事务已回滚 | **独立事务**写审计（仅限已认证身份） |
 
 SQLite 默认在第一条写语句时才隐式开启事务，纯读取不进事务。因此凡带守卫的写入都必须显式以「立即」模式开启事务，把校验与写入放进同一个事务，避免「先查后写」的竞态。
+
 
 ## 值对象：规范形态（CanonicalOntology）
 

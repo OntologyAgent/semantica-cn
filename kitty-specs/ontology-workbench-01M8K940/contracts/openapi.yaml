@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: Semantica-cn 本体建模工作台 API
-  version: 0.3.0-draft
+  version: 0.4.0-draft
   description: >-
-    草案契约（按两轮对抗性挑战返工）。自然语言说明见 rest-api.md；流式事件见 sse-events.md。
+    草案契约（经三轮对抗性挑战与按 ai-admin-ui 任务台模型的人在环上返工）
     身份只由 X-API-Key 确定；风险级别由服务端按策略文件判定；审批类端点不经模型。
 servers:
   - url: http://127.0.0.1:8765/api
@@ -19,7 +19,9 @@ tags:
   - name: quality
   - name: proposals
   - name: exports
-  - name: conversations
+  - name: threads
+  - name: inpage
+  - name: governance
 paths:
   /health:
     get:
@@ -257,7 +259,7 @@ paths:
     post:
       tags: [runs]
       summary: 创建运行
-      description: 风险级别取决于 kind；params 只含标识符；运行不会因等待审批而挂起。
+      description: 风险级别取决于 kind；params 只含标识符。preview_plan 为真或计划含 L3 步骤时进入 planning；运行会在 L2/L3 步骤之前暂停等待批准。
       requestBody:
         required: true
         content:
@@ -283,6 +285,230 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Run" }
+  /runs/{run_id}/start:
+    post:
+      tags: [runs]
+      summary: 计划预览通过后开始执行（planning → running）
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunAccepted" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /runs/{run_id}/plan:
+    get:
+      tags: [runs]
+      summary: 计划预览（目标、预计步骤、工具、影响范围、标注为估计的耗时与费用）
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Plan" }
+  /runs/{run_id}/edit-plan:
+    post:
+      tags: [runs]
+      summary: 先改计划（planning → replanning → planning）
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                params: { type: object, additionalProperties: true }
+                text: { type: string, maxLength: 2000 }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Plan" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /runs/{run_id}/cancel:
+    post:
+      tags: [runs]
+      summary: 取消尚未执行的计划（→ stopped，原因 canceled）
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunAccepted" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /runs/{run_id}/stop:
+    post:
+      tags: [runs]
+      summary: 在当前步骤的安全点停止；等待审批时提案转为 stopped
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunAccepted" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /runs/{run_id}/resume:
+    post:
+      tags: [runs]
+      summary: 「从这里继续」或「继续」：从停下的地方继续，继续前重新校验依据
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunAccepted" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /runs/{run_id}/steps/{seq}/retry:
+    post:
+      tags: [runs]
+      summary: 重试失败的那一步（可带改过的参数）
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+        - { name: seq, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                params: { type: object, additionalProperties: true }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunAccepted" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /runs/{run_id}/steps/{seq}/handoff:
+    post:
+      tags: [runs]
+      summary: 转人工：标记为需要人工处理并停止，保留现场
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+        - { name: seq, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunAccepted" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /runs/{run_id}/takeover:
+    post:
+      tags: [runs]
+      summary: 接手完成：持所需角色的人把转人工的步骤标记为已完成，运行从下一步继续
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunAccepted" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /runs/{run_id}/abandon:
+    post:
+      tags: [runs]
+      summary: 放弃：作者把转人工或失败的运行置为停止
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunAccepted" }
+  /artifacts/{artifact_hash}:
+    get:
+      tags: [snapshots]
+      summary: 按哈希取工件的脱敏预览（最多 6 行，注明另外 N 条）
+      parameters:
+        - { name: artifact_hash, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{64}$" } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  artifact_hash: { type: string }
+                  kind: { type: string }
+                  title: { type: string }
+                  columns:
+                    type: array
+                    items: { type: string }
+                  rows:
+                    type: array
+                    items: { type: array }
+                  truncated: { type: boolean }
+                  total_rows: { type: integer }
+                  redacted: { type: boolean }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /runs/{run_id}/usage:
+    get:
+      tags: [runs]
+      summary: 用量与成本（步数、耗时、token、费用；缺失标缺失）
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Usage" }
+  /runs/{run_id}/summary:
+    get:
+      tags: [runs]
+      summary: 运行结束小结
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object }
+  /runs/{run_id}/replay:
+    get:
+      tags: [runs]
+      summary: 导出该运行的事件流作为回放夹具
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: 事件流 JSON
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+  /runs/{run_id}/events:
+    get:
+      tags: [runs]
+      summary: 运行事件流（SSE）
+      description: 事件自足：从 run.started 起折叠整条事件流即可重建运行视图；支持 Last-Event-ID 续传；见 sse-events.md。
+      parameters:
+        - { name: run_id, in: path, required: true, schema: { type: string } }
+        - { name: last_event_id, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        "200":
+          description: 事件流
+          content:
+            text/event-stream:
+              schema: { type: string }
   /runs/{run_id}/steps:
     parameters:
       - { name: run_id, in: path, required: true, schema: { type: string } }
@@ -473,6 +699,40 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Proposal" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /proposals/{proposal_id}/evidence-versions:
+    get:
+      tags: [proposals]
+      summary: 依据版本列表（每个版本的差异摘要、质量结论与改动说明）
+      parameters:
+        - { name: proposal_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object }
+  /proposals/{proposal_id}/adopt-evidence:
+    post:
+      tags: [proposals]
+      summary: 「查看变化」后采用新的依据版本（重新计算差异与质量，回到等待）
+      parameters:
+        - { name: proposal_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: integer, minimum: 1 }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Proposal" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /proposals/{proposal_id}/{action}:
     parameters:
       - { name: proposal_id, in: path, required: true, schema: { type: string } }
@@ -481,15 +741,17 @@ paths:
         required: true
         schema:
           type: string
-          enum: [submit, approve, reject, request-changes, stop, publish]
+          enum: [submit, approve, edit, reject, stop, publish]
     post:
       tags: [proposals]
       summary: 提案动作（不经模型）
       description: >-
-        守卫在写事务内求值。submit 需 modeler 且为作者；approve/reject/request-changes 需 reviewer 且非作者；
-        approve 须来自互不相同的评审者并达到所需人数才转入 approved；stop 需作者；
-        publish 需 publisher、两个项目指针仍指向依据快照（首次发布时项目仍无已发布版本）、质量门有效，
-        并以目标快照整体替换当前已发布版本。已认证身份被拒绝的请求在回滚后写审计。
+        守卫在写事务内求值。submit：modeler 且为作者。
+        approve：reviewer 且非作者、持有 required_role、批准人互不相同并达到所需人数；运行在该步骤前暂停时，
+        批准后运行引擎以该批准者身份执行该步骤一次并继续。edit：「改一下」，按新参数重新计划后回到等待。
+        reject：该步与后续步骤标为已跳过，运行停止。stop：停止等待。continue：从这里继续，重新校验依据并给出新的停止时刻。
+        publish：从页面对已批准的变更集执行发布，与运行内执行走同一入口与同一套守卫。
+        已认证身份被拒绝的请求在回滚后写审计。
       requestBody:
         required: false
         content:
@@ -498,6 +760,7 @@ paths:
               type: object
               properties:
                 note: { type: string, maxLength: 2000 }
+                params: { type: object, additionalProperties: true }
                 version_label: { type: string }
       responses:
         "200":
@@ -532,59 +795,56 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExportBundle" }
-  /projects/{project_id}/conversations:
-    parameters:
-      - $ref: "#/components/parameters/ProjectId"
-    post:
-      tags: [conversations]
-      summary: 新建会话（L1）
-      responses:
-        "201":
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  id: { type: string }
-  /conversations/{conversation_id}/messages:
+  /threads/{thread_id}/messages:
     get:
-      tags: [conversations]
-      summary: 历史消息与事件水位（同一读事务）
+      tags: [threads]
+      summary: 线程消息（输入旁路的一问一答）与事件水位，同一读事务返回
       parameters:
-        - { name: conversation_id, in: path, required: true, schema: { type: string } }
+        - { name: thread_id, in: path, required: true, schema: { type: string } }
       responses:
         "200":
           description: OK
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MessagesResponse" }
-  /conversations/{conversation_id}/turns:
-    parameters:
-      - { name: conversation_id, in: path, required: true, schema: { type: string } }
+  /threads/{thread_id}/messages:
     post:
-      tags: [conversations]
-      summary: 发起一轮对话
-      description: 内容经 SSE 下发；所调工具逐个按策略判定级别，L2/L3 不挂起运行而是创建提案。助手文本整段随 message.completed 下发。同一会话同时至多一个运行，上一轮未结束时返回 409；失败的轮次也写入一条助手消息。
+      tags: [threads]
+      summary: 输入旁路：追加要求、追问，或等待审批时说怎么改
+      description: 同一线程同时只处理一条输入，否则 409；edit_request 由模型转成参数修改建议，经用户确认后生效。
+      parameters:
+        - { name: thread_id, in: path, required: true, schema: { type: string } }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/TurnRequest" }
+            schema:
+              type: object
+              required: [kind, text]
+              properties:
+                kind: { type: string, enum: [append, question, edit_request] }
+                text: { type: string, minLength: 1, maxLength: 4000 }
+                a2uiRendererCapabilities: { type: object, additionalProperties: true, description: 含 locale }
+                a2uiRendererDataModel: { type: object, additionalProperties: true }
       responses:
         "202":
           description: 已受理
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/RunAccepted" }
+              schema:
+                type: object
+                properties:
+                  message_id: { type: string }
+                  run_id: { type: string }
+        "409": { $ref: "#/components/responses/Conflict" }
         "503": { $ref: "#/components/responses/Unavailable" }
-  /conversations/{conversation_id}/events:
+  /threads/{thread_id}/events:
     get:
-      tags: [conversations]
-      summary: 会话事件流（SSE）
-      description: 以消息水位为 Last-Event-ID 续传；水位早于保留窗口时先发 resync.required；见 sse-events.md。
+      tags: [threads]
+      summary: 线程事件流（SSE）
+      description: 以消息水位为 Last-Event-ID 续传；见 sse-events.md。
       parameters:
-        - { name: conversation_id, in: path, required: true, schema: { type: string } }
+        - { name: thread_id, in: path, required: true, schema: { type: string } }
         - { name: last_event_id, in: query, schema: { type: integer, minimum: 0 } }
       responses:
         "200":
@@ -592,8 +852,176 @@ paths:
           content:
             text/event-stream:
               schema: { type: string }
-        "429":
-          description: 连接数超限
+  /projects/{project_id}/ask:
+    post:
+      tags: [inpage]
+      summary: 页内「问这份数据」：带当前视图上下文的一问一答
+      parameters:
+        - { name: project_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [page_key, text]
+              properties:
+                page_key: { type: string }
+                view_context: { type: object, additionalProperties: true }
+                text: { type: string, minLength: 1, maxLength: 4000 }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessagesResponse" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /projects/{project_id}/delegate:
+    post:
+      tags: [inpage]
+      summary: 页内「交给 AI…」：以选中对象为第 0 步凭据生成计划预览
+      parameters:
+        - { name: project_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [selection]
+              properties:
+                selection: { type: array, items: { type: object, additionalProperties: true } }
+                instruction: { type: string, maxLength: 4000 }
+                page_key: { type: string }
+      responses:
+        "202":
+          description: 已受理
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunAccepted" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /projects/{project_id}/run-strip:
+    get:
+      tags: [inpage]
+      summary: 运行条：正在跑的任务摘要与「需要你」计数
+      parameters:
+        - { name: project_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object }
+  /projects/{project_id}/queue:
+    get:
+      tags: [inpage]
+      summary: 任务队列（需要你、正在跑、排队、今天跑完的）
+      parameters:
+        - { name: project_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object }
+  /projects/{project_id}/budget:
+    get:
+      tags: [governance]
+      summary: 本期预算与用量
+      parameters:
+        - { name: project_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  period: { type: string }
+                  limit_amount: { type: [number, "null"] }
+                  used_amount: { type: number }
+                  currency: { type: string }
+                  missing_usage: { type: boolean }
+    put:
+      tags: [governance]
+      summary: 调整本期预算（提额）
+      parameters:
+        - { name: project_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [limit_amount]
+              properties:
+                limit_amount: { type: number, minimum: 0 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object }
+  /projects/{project_id}/delegations:
+    get:
+      tags: [governance]
+      summary: 逐步放权的授权清单
+      parameters:
+        - { name: project_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object }
+  /projects/{project_id}/delegations:
+    post:
+      tags: [governance]
+      summary: 显式开启某类 L2 动作的自动执行（只能由人；写入审计；L3 不适用）
+      parameters:
+        - { name: project_id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action_class]
+              properties:
+                action_class: { type: string }
+      responses:
+        "201":
+          description: 已开启
+          content:
+            application/json:
+              schema: { type: object }
+  /projects/{project_id}/delegations/{action_class}:
+    delete:
+      tags: [governance]
+      summary: 关闭某类动作的自动执行（立即生效；写入审计）
+      parameters:
+        - { name: project_id, in: path, required: true, schema: { type: string } }
+        - { name: action_class, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: 已关闭
+          content:
+            application/json:
+              schema: { type: object }
+  /projects/{project_id}/permissions:
+    get:
+      tags: [governance]
+      summary: 「它能看到什么」「它能动什么」（只读，来自风险策略）
+      parameters:
+        - { name: project_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object }
+
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -643,6 +1071,46 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    ExecutionGrant:
+      type: object
+      description: 一次性执行授权；与达到所需人数的批准在同一事务里产生，只能被唯一的执行函数取用一次
+      properties:
+        id: { type: string }
+        proposal_id: { type: string }
+        evidence_version: { type: integer, minimum: 1 }
+        executed_as: { type: string, description: 执行身份：投出最后一票合格批准、持有 required_role 的人 }
+        granted_by: { type: string }
+        used_at: { type: [string, "null"], format: date-time }
+        voided_reason: { type: [string, "null"] }
+    EvidenceVersion:
+      type: object
+      properties:
+        proposal_id: { type: string }
+        version: { type: integer, minimum: 1 }
+        base_snapshot_id: { type: [string, "null"] }
+        target_snapshot_id: { type: string }
+        diff_id: { type: string }
+        quality_report_id: { type: string }
+        change_note: { type: [string, "null"] }
+    QueueItem:
+      type: object
+      properties:
+        run_id: { type: string }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/RunStatus" }
+        group: { type: string, enum: [needs_you, running, queued, paused, finished_today] }
+        summary: { type: string, description: 状态 · 进度 · 原因，最多三段 }
+        waiting_since: { type: [string, "null"], format: date-time }
+        can_handle: { type: boolean, description: 当前查看者能否处理（按查看者计算，仅出现在接口里） }
+    DelegationGrant:
+      type: object
+      properties:
+        action_class: { type: string }
+        initiator_id: { type: string }
+        per_run_cap: { type: integer, minimum: 1 }
+        granted_by: { type: string }
+        granted_at: { type: string, format: date-time }
+        revoked_at: { type: [string, "null"], format: date-time }
     Error:
       type: object
       required: [error]
@@ -735,11 +1203,14 @@ components:
         origin: { type: string, enum: [human, auto] }
     RunKind:
       type: string
-      enum: [generate, import, grow, quality, shacl_validate, competency_check, dual_model, chat_turn]
+      enum: [generate, import, grow, quality, shacl_validate, competency_check, dual_model, chat_turn, page_task]
     RunStatus:
       type: string
-      description: 没有「等待批准」；L2/L3 动作不挂起运行
-      enum: [queued, running, completed, partial, failed, stopped]
+      description: 运行可暂停（waiting_approval、paused）并从这里继续；见 plan.md §运行状态机
+      enum: [queued, planning, running, waiting_approval, replanning, paused, stopped, failed, completed, partial, handed_off]
+    RunTrigger:
+      type: string
+      enum: [console, inpage, page, api]
     RunCreate:
       type: object
       required: [kind]
@@ -749,20 +1220,78 @@ components:
           type: object
           additionalProperties: true
           description: 只含标识符，不含文件路径
+        trigger: { $ref: "#/components/schemas/RunTrigger" }
+        preview_plan:
+          type: boolean
+          default: false
+          description: 为真时先出计划预览（进入 planning），等待开始执行
+        instruction: { type: string, maxLength: 4000 }
     RunAccepted:
       type: object
       required: [run_id, status]
       properties:
         run_id: { type: string }
         status: { $ref: "#/components/schemas/RunStatus" }
+        plan_id: { type: [string, "null"] }
+        thread_id: { type: [string, "null"] }
+    PlanStep:
+      type: object
+      required: [seq, title, requires_approval, reentrant, safe_point]
+      properties:
+        seq: { type: integer, minimum: 1 }
+        title: { type: string }
+        tool: { type: [string, "null"] }
+        action_class: { type: [string, "null"] }
+        risk_level: { type: string, enum: [L0, L1, L2, L3] }
+        requires_approval: { type: boolean }
+        reentrant: { type: boolean, description: 中断后恢复时能否安全重做 }
+        safe_point: { type: boolean, description: 是否可在这一步之前安全停止 }
+    Plan:
+      type: object
+      properties:
+        id: { type: string }
+        run_id: { type: string }
+        goal: { type: string }
+        steps:
+          type: array
+          items: { $ref: "#/components/schemas/PlanStep" }
+        tools:
+          type: array
+          items: { type: string }
+        impact:
+          type: object
+          additionalProperties: true
+        estimates:
+          type: object
+          description: 全部是估计值，界面必须标注「估计」
+          properties:
+            duration_seconds: { type: [number, "null"] }
+            cost: { type: [number, "null"] }
+            currency: { type: string }
+            is_estimate: { type: boolean }
+        source: { type: string, enum: [model, template, scripted] }
+        approved_by: { type: [string, "null"] }
     Run:
       allOf:
         - $ref: "#/components/schemas/RunAccepted"
         - type: object
           properties:
             kind: { $ref: "#/components/schemas/RunKind" }
-            current_step: { type: [integer, "null"] }
+            trigger: { $ref: "#/components/schemas/RunTrigger" }
+            plan_id: { type: [string, "null"] }
+            cursor: { type: integer, minimum: 1 }
+            suspended_step: { type: [integer, "null"] }
+            proposal_id: { type: [string, "null"] }
+            pause_reason:
+              type: [string, "null"]
+              enum: [awaiting_approval, budget_exhausted, budget_unknown, no_progress, null]
+            stop_reason:
+              type: [string, "null"]
+              enum: [rejected, approval_timeout, by_user, canceled, null]
+            initiated_by: { type: string }
             policy_hash: { type: string }
+            thread_id: { type: [string, "null"] }
+            summary: { type: [object, "null"] }
             error:
               type: [object, "null"]
               properties:
@@ -774,16 +1303,40 @@ components:
     StepStatus:
       type: string
       enum: [not_started, running, completed, partial, failed, skipped, stopped]
-      description: 「等待批准」是显示态，由步骤关联的提案在服务端推导
+      description: 「等待批准」是推导态：run.suspended_step 等于该步序号
     RunStep:
       type: object
       properties:
         seq: { type: integer, minimum: 1 }
-        step: { type: string }
+        title: { type: string }
+        tool_name: { type: [string, "null"] }
         status: { $ref: "#/components/schemas/StepStatus" }
-        conclusion: { type: [string, "null"] }
-        evidence_ref: { type: [string, "null"] }
+        conclusion: { type: [string, "null"], description: 其中的数字来自 result }
+        result: { type: [object, "null"], additionalProperties: true }
+        artifacts:
+          type: array
+          items:
+            type: object
+            properties:
+              artifact_hash: { type: string }
+              kind: { type: string }
+        duration_ms: { type: [integer, "null"] }
+        attempts: { type: integer, minimum: 0 }
+        executed_by: { type: [string, "null"], description: L0/L1 步骤为发起者；被批准的步骤为持有 required_role 的批准者 }
         proposal_id: { type: [string, "null"] }
+        skip_reason: { type: [string, "null"] }
+    Usage:
+      type: object
+      properties:
+        run_id: { type: string }
+        steps_done: { type: integer }
+        steps_skipped: { type: integer }
+        duration_ms: { type: integer }
+        prompt_tokens: { type: [integer, "null"] }
+        completion_tokens: { type: [integer, "null"] }
+        cost: { type: [number, "null"] }
+        currency: { type: string }
+        missing_usage: { type: boolean, description: 提供商未返回用量时为真；界面显示缺失，不估算 }
     Snapshot:
       type: object
       properties:
@@ -875,9 +1428,12 @@ components:
         detail:
           type: array
           items: { type: object, additionalProperties: true }
+    ProposalKind:
+      type: string
+      enum: [change_set, action, plan]
     ProposalState:
       type: string
-      enum: [draft, proposed, approved, rejected, revised, stopped, published, timed_out]
+      enum: [draft, proposed, approved, rejected, revised, stopped, executed, timed_out]
     CardState:
       type: string
       description: 由服务端按当前查看者计算后下发
@@ -886,16 +1442,36 @@ components:
       type: object
       properties:
         id: { type: string }
+        kind: { $ref: "#/components/schemas/ProposalKind" }
         title: { type: string }
         state: { $ref: "#/components/schemas/ProposalState" }
         display_state: { $ref: "#/components/schemas/CardState" }
         evidence_current: { type: boolean }
+        evidence_version: { type: integer, minimum: 1 }
+        run_id: { type: [string, "null"] }
+        step_seq: { type: [integer, "null"] }
+        required_role:
+          type: string
+          enum: [modeler, reviewer, publisher, admin]
+        what: { type: string, description: 说明文字；数量不写在其中 }
+        impact: { type: object, additionalProperties: true }
+        basis:
+          type: object
+          properties:
+            from_step: { type: [integer, "null"] }
+            excluded: { type: [string, "null"] }
+            evidence_refs:
+              type: array
+              items: { type: string }
         deadline_at: { type: [string, "null"], format: date-time }
         final_minutes_at: { type: [string, "null"], format: date-time }
         risk_level: { type: string, enum: [L2, L3] }
         required_approvals: { type: integer, minimum: 1 }
         approvals: { type: integer, minimum: 0 }
-        impact: { type: object, additionalProperties: true }
+        eligible_approvers:
+          type: array
+          description: 持有 required_role 且非作者的身份；为空时批准按钮不可用
+          items: { type: string }
         evidence:
           type: object
           properties:
@@ -903,11 +1479,14 @@ components:
             target_snapshot_id: { type: string }
             quality_report_id: { type: string }
             diff_id: { type: string }
+        author: { type: object }
+        decided_by: { type: [string, "null"] }
         assurance: { type: string, enum: [local] }
     ProposalCreate:
       type: object
       required: [title, target_snapshot_id]
       properties:
+        kind: { $ref: "#/components/schemas/ProposalKind" }
         title: { type: string }
         base_snapshot_id:
           type: [string, "null"]
@@ -929,14 +1508,12 @@ components:
               sha256: { type: string }
         manifest_hash: { type: string }
         snapshot_hash: { type: string }
-    TurnRequest:
+    ThreadMessageRequest:
       type: object
+      required: [kind, text]
       properties:
+        kind: { type: string, enum: [append, question, edit_request] }
         text: { type: string, minLength: 1, maxLength: 4000 }
-        action:
-          type: object
-          additionalProperties: true
-          description: 渲染端上行的 action 事件
         a2uiRendererCapabilities:
           type: object
           additionalProperties: true
@@ -947,7 +1524,8 @@ components:
       properties:
         id: { type: string }
         seq: { type: integer, description: 只用于排序，不作续传游标 }
-        role: { type: string, enum: [user, assistant] }
+        role: { type: string, enum: [user, assistant, system] }
+        kind: { type: string, enum: [append, question, edit_request, answer, failure, notice] }
         content: { type: string }
         sources:
           type: [object, "null"]
@@ -962,6 +1540,7 @@ components:
       type: object
       required: [last_event_seq, messages]
       properties:
+        thread_id: { type: string }
         last_event_seq: { type: integer, minimum: 0 }
         messages:
           type: array

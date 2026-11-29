@@ -100,7 +100,7 @@ def card_state(
     now: datetime,
     viewer_id: str | None,
     *,
-    decisions: tuple[Decision, ...] = (),
+    decisions: tuple[Decision, ...],
 ) -> CardView:
     """The card state for ``viewer_id`` looking at ``proposal`` at ``now``.
 

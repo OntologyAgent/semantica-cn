@@ -30,24 +30,24 @@ delegation:                      # 待校准
 
 actions:
   # ---- L0: read-only -------------------------------------------------------
-  open_source:      {risk_level: L0, required_role: modeler, delegable: false, source: "FR-024 来源与打开"}
+  open_source:      {risk_level: L0, required_role: modeler, delegable: false, source: "FR-003 来源探测; FR-075 动作目录（打开来源）"}
   run_quality:      {risk_level: L0, required_role: modeler, delegable: false, source: "GET /runs/{id}/plan 样例"}
-  open_snapshot:    {risk_level: L0, required_role: modeler, delegable: false, source: "FR-024 快照查看"}
+  open_snapshot:    {risk_level: L0, required_role: modeler, delegable: false, source: "FR-075 动作目录（打开产物）; GET /projects/{id}/snapshots L0"}
   ask:              {risk_level: L0, required_role: modeler, delegable: false, source: "FR-070 线程追问"}
 
   # ---- L1: reversible writes, run on their own -----------------------------
   run_generation:   {risk_level: L1, required_role: modeler, delegable: false, source: "POST /projects/{id}/runs 的 L0/L1"}
-  ingest:           {risk_level: L1, required_role: modeler, delegable: false, source: "FR-024 导入"}
-  text_generation:  {risk_level: L1, required_role: modeler, delegable: false, source: "FR-024 文本生成"}
-  edit_draft:       {risk_level: L1, required_role: modeler, delegable: false, source: "FR-024 草稿编辑"}
-  create_change_set: {risk_level: L1, required_role: modeler, delegable: false, source: "FR-024 创建变更集草稿"}
+  ingest:           {risk_level: L1, required_role: modeler, delegable: false, source: "POST /projects/{id}/ingest L1"}
+  text_generation:  {risk_level: L1, required_role: modeler, delegable: false, source: "FR-023 文本驱动生成"}
+  edit_draft:       {risk_level: L1, required_role: modeler, delegable: false, source: "PATCH /projects/{id}/draft L1"}
+  create_change_set: {risk_level: L1, required_role: modeler, delegable: false, source: "POST /projects/{id}/proposals L1（modeler）"}
 
   # ---- L2: irreversible or outward-facing, one approval --------------------
   publish:          {risk_level: L2, required_role: publisher, delegable: false, source: "FR-055; data-model Entity 8"}
-  submit_change_set: {risk_level: L2, required_role: modeler,  delegable: false, source: "FR-024 提交变更集"}
+  submit_change_set: {risk_level: L2, required_role: reviewer, delegable: false, source: "POST /proposals/{id}/submit L2（modeler，须为作者）; 批准者按 /approve 为评审者"}
   export_delivery:  {risk_level: L2, required_role: publisher, delegable: true,  source: "FR-062 交付包"}
-  delete_class:     {risk_level: L2, required_role: modeler,  delegable: true,  source: "FR-024 删除类"}
-  adjudicate:       {risk_level: L2, required_role: reviewer,  delegable: false, source: "FR-024; data-model Entity 30"}
+  delete_class:     {risk_level: L2, required_role: reviewer, delegable: true,  source: "FR-050 提案状态机（单个动作：删除类）"}
+  adjudicate:       {risk_level: L2, required_role: reviewer,  delegable: false, source: "FR-024 双模型协同（分歧终裁）; data-model Entity 30"}
 
   # ---- L3: batch (>= batch.threshold objects) or plan-level ----------------
   batch:            {risk_level: L3, required_role: reviewer,  delegable: false, source: "FR-051 批量; 阈值见 batch.threshold"}

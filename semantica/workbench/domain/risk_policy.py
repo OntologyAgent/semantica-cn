@@ -33,8 +33,8 @@ LEVEL_KEYS = ("requires_approval", "required_approvals", "plan_approval_first")
 ACTION_KEYS = ("risk_level", "required_role", "delegable", "source")
 ACTION_OPTIONAL_KEYS = ("timeout_minutes",)
 
-#: What each level means; the file must agree with it.
-LEVEL_APPROVALS = {RiskLevel.L0: 0, RiskLevel.L1: 0, RiskLevel.L2: 1, RiskLevel.L3: 2}
+#: What each level means; the file must agree with it. One source: the enum.
+LEVEL_APPROVALS = {level: level.default_approvals for level in RiskLevel}
 
 SYSTEM_ACTOR = {"kind": "system"}
 
@@ -82,12 +82,6 @@ class RiskPolicy:
                 f" assign a level",
                 path=self.path,
             ) from None
-
-    def batch_level(self, affected_objects: int) -> RiskLevel:
-        """The level of a batch touching ``affected_objects`` objects."""
-        if affected_objects >= self.defaults.batch_threshold:
-            return self.resolve("batch").risk_level
-        return RiskLevel.L1
 
 
 def _require_mapping(value: Any, where: str, path: str) -> dict:
@@ -299,9 +293,9 @@ class PolicyWatcher:
 
     Every call to :meth:`current` re-hashes the file. A change is audited
     first (``policy.changed_on_disk`` with the old and new hash) and only
-    then loaded; a file that no longer validates keeps the previous policy
-    and is audited with ``outcome="error"``. Loading at start writes
-    ``policy.loaded``.
+    then loaded; a file that no longer validates — or can no longer be read —
+    keeps the previous policy and is audited with ``outcome="error"``.
+    Loading at start writes ``policy.loaded``.
 
     """
 
@@ -310,14 +304,16 @@ class PolicyWatcher:
         path: Path,
         on_event: Callable[..., None],
         *,
-        loader: Callable[[bytes], RiskPolicy] = lambda raw: load(raw),
+        loader: Callable[[bytes], RiskPolicy] | None = None,
         read: Callable[[], bytes],
     ) -> None:
         self.path = Path(path)
         self._on_event = on_event
-        self._loader = loader
+        # The default loader records the watcher's path in the policy it builds.
+        self._loader = loader or (lambda raw: load(raw, path=str(self.path)))
         self._read = read  # injected: domain/ never reads a file itself
         self._policy: RiskPolicy | None = None
+        self._unreadable_events = 0
 
     @property
     def loaded(self) -> RiskPolicy | None:
@@ -338,8 +334,22 @@ class PolicyWatcher:
             return self.load_initial()
         try:
             raw = self._read()
-        except OSError:
-            return self._policy  # unreadable now: keep what we have
+        except OSError as exc:
+            # Unreadable (deleted, permissions): keep what we have, but say so
+            # once per outage rather than silently.
+            if self._unreadable_events == 0:
+                self._unreadable_events += 1
+                self._emit(
+                    "policy.changed_on_disk",
+                    {
+                        "from": self._policy.hash,
+                        "to": None,
+                        "error": f"unreadable: {exc.__class__.__name__}",
+                    },
+                    "error",
+                )
+            return self._policy
+        self._unreadable_events = 0
         new_hash = hashlib.sha256(raw).hexdigest()
         if new_hash == self._policy.hash:
             return self._policy

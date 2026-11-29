@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from semantica.workbench.domain.models import ProposalState, RunStatus, StopReason
@@ -290,3 +292,20 @@ def test_every_row_has_an_owner() -> None:
         9,
         10,
     }
+
+
+def test_a_wait_whose_proposal_is_already_decided_is_not_kept() -> None:
+    """plan.md row 1-2 read the proposal-state column: ``proposed`` is kept as is;
+    an ``approved`` proposal (decided, not yet executed when the process died)
+    is none of the table's rows and goes to a human."""
+    for kind in (STEP_APPROVAL, STEP_PLAN_APPROVAL):
+        decided = RecoveryFacts(
+            RunStatus.waiting_approval,
+            step_seq=3,
+            step_kind=kind,
+            proposal_state=ProposalState.approved,
+        )
+        result = recovery_action(decided)
+        assert (result.action, result.row) == (HAND_TO_HUMAN, 0), kind
+        rejected = replace(decided, proposal_state=ProposalState.rejected)
+        assert recovery_action(rejected).action == HAND_TO_HUMAN

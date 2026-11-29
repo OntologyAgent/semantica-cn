@@ -130,7 +130,8 @@ RECOVERY_ROWS: tuple[_Row, ...] = (
         "原样保留；截止时刻按原值重新生效",
         KEEP,
         lambda f: f.run_status is RunStatus.waiting_approval
-        and f.step_kind is STEP_APPROVAL,
+        and f.step_kind is STEP_APPROVAL
+        and f.proposal_state is ProposalState.proposed,
     ),
     _Row(
         2,
@@ -138,7 +139,8 @@ RECOVERY_ROWS: tuple[_Row, ...] = (
         "同上；批准后校验计划指纹",
         KEEP,
         lambda f: f.run_status is RunStatus.waiting_approval
-        and f.step_kind is STEP_PLAN_APPROVAL,
+        and f.step_kind is STEP_PLAN_APPROVAL
+        and f.proposal_state is ProposalState.proposed,
     ),
     _Row(
         3,

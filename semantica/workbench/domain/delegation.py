@@ -9,7 +9,7 @@ grants anything. Pure functions.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from semantica.workbench.domain.models import Decision, DecisionAction
 
@@ -19,16 +19,17 @@ def consecutive_approvals(
     *,
     initiator_id: str,
     action_class: str,
-    classes: dict[str, str],
+    classes: Mapping[str, str],
+    authors: Mapping[str, str],
 ) -> int:
-    """Consecutive approvals by ``initiator_id`` of ``action_class``, newest last.
+    """Consecutive approvals on proposals of ``initiator_id`` of ``action_class``.
 
     Args:
-        decisions: The decisions touching proposals authored by ``initiator_id``,
-            in the order they were made (oldest first).
+        decisions: The decisions, in the order they were made (oldest first).
         initiator_id: The author of the proposals (the one a delegation would apply to).
         action_class: The class of action the delegation would cover.
         classes: Proposal id -> action class, for the proposals decided on.
+        authors: Proposal id -> author id, for the proposals decided on.
 
     A ``reject`` or ``stop`` on a proposal of that class by that initiator
     resets the count to zero; ``request_changes`` neither counts nor resets;
@@ -37,7 +38,11 @@ def consecutive_approvals(
     """
     run = 0
     for decision in decisions:
-        if decision.superseded or classes.get(decision.proposal_id) != action_class:
+        if (
+            decision.superseded
+            or classes.get(decision.proposal_id) != action_class
+            or authors.get(decision.proposal_id) != initiator_id
+        ):
             continue
         if decision.action is DecisionAction.approve:
             run += 1
@@ -64,16 +69,20 @@ def automatic_execution_allowed(
     active_classes: Iterable[str],
     initiator_id: str,
     initiator_grants: Iterable[str],
+    initiator_holds_role: bool,
     used_this_run: int,
     per_run_cap: int,
 ) -> bool:
     """Whether one more automatic execution of ``action_class`` is allowed now.
 
     Re-evaluated at the start of every step: the action must be delegable, a
-    grant for this class and initiator must be active, and the per-run cap
-    must not be reached.
+    grant for this class and initiator must be active, the initiator must hold
+    the action's ``required_role`` (I-19: otherwise a card is shown as usual),
+    and the per-run cap must not be reached.
     """
     if not delegable or action_class not in active_classes:
+        return False
+    if not initiator_holds_role:
         return False
     if initiator_id not in initiator_grants:
         return False

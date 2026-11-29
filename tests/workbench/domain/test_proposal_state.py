@@ -40,6 +40,7 @@ from semantica.workbench.domain.proposal_state import (
     count_approvals,
     evidence_current,
     evidence_verdict,
+    pointers_verdict,
     timeout_due,
     transition,
 )
@@ -125,6 +126,12 @@ def _approve_decision(
     )
 
 
+#: The publisher's valid approval of the base proposal: what makes an execution
+#: grant legitimate (the grant is produced by the completing approval).
+VOTE = (_approve_decision(PUBLISHER, _proposed()),)
+NEW_DRAFT = "01NEWDRAFT0000000000000000"
+
+
 # ------------------------------------------------------------------ the table
 def test_every_legal_transition_has_a_positive_case() -> None:
     positive: dict[tuple[ProposalState, ProposalAction], None] = {}
@@ -179,7 +186,12 @@ LEGAL_CASES = [
     (
         (ProposalState.revised, ProposalAction.replan_done),
         _proposal(state=ProposalState.revised),
-        _facts(new_evidence_version=2, change_note="narrowed"),
+        _facts(
+            new_evidence_version=2,
+            change_note="narrowed",
+            new_target_snapshot_id=NEW_DRAFT,
+            pointers=ProjectPointers(NEW_DRAFT, "01VERSION0000000000000000", RELEASE),
+        ),
         ProposalState.proposed,
     ),
     (
@@ -229,6 +241,7 @@ LEGAL_CASES = [
         _proposal(state=ProposalState.approved),
         _facts(
             PUBLISHER,
+            decisions=VOTE,
             grants=(
                 ExecutionGrant(
                     "01GRANT000000000000000000",
@@ -548,6 +561,7 @@ def test_an_approved_proposal_stays_executable_after_its_deadline() -> None:
     facts = _facts(
         PUBLISHER,
         now=DEADLINE + timedelta(hours=1),
+        decisions=VOTE,
         grants=(
             ExecutionGrant(
                 "01GRANT000000000000000000",
@@ -703,7 +717,7 @@ def test_the_execution_identity_must_still_hold_the_role_and_be_the_one_clicking
             ProposalState.approved,
             ProposalAction.execute,
             approved,
-            _facts(PUBLISHER, identities=demoted, grants=(grant,)),
+            _facts(PUBLISHER, identities=demoted, decisions=VOTE, grants=(grant,)),
         )
     assert info.value.code == FORBIDDEN_ROLE
     with pytest.raises(
@@ -713,7 +727,7 @@ def test_the_execution_identity_must_still_hold_the_role_and_be_the_one_clicking
             ProposalState.approved,
             ProposalAction.execute,
             approved,
-            _facts(MODELER, grants=(grant,)),
+            _facts(MODELER, decisions=VOTE, grants=(grant,)),
         )
     assert info.value.code == FORBIDDEN_ROLE
     # the run engine triggers with the grant: the audit records it separately
@@ -721,9 +735,336 @@ def test_the_execution_identity_must_still_hold_the_role_and_be_the_one_clicking
         ProposalState.approved,
         ProposalAction.execute,
         approved,
-        _facts(MODELER, grants=(grant,), trigger="run_engine"),
+        _facts(MODELER, decisions=VOTE, grants=(grant,), trigger="run_engine"),
     )
     assert result.executor_id == PUBLISHER.id
+
+
+# ------------------------------------------------------------------ review round 1
+def test_a_voter_who_lost_the_role_no_longer_counts_toward_the_quorum() -> None:
+    """data-model.md: 每一名批准者都持有 required_role — checked when the last
+    vote arrives, not only when it was cast."""
+    second_reviewer = Identity(
+        "01REVIEWER2000000000000000", "第二评审者", PRESET_ROLES["reviewer"]
+    )
+    batch = _proposed(
+        required_role=Role.reviewer, risk_level=RiskLevel.L3, required_approvals=2
+    )
+    first = (_approve_decision(REVIEWER, batch),)
+    # Enough eligible people remain (the sufficiency check passes), but the one
+    # who already voted is no longer among them.
+    identities = (
+        MODELER,
+        replace(REVIEWER, roles=frozenset({Role.modeler})),
+        PUBLISHER,
+        second_reviewer,
+    )
+    assert len(eligible_approvers(batch, identities)) == 2
+    result = transition(
+        ProposalState.proposed,
+        ProposalAction.approve,
+        batch,
+        _facts(PUBLISHER, decisions=first, identities=identities),
+    )
+    assert result.next_state is ProposalState.proposed, "one live vote is not two"
+    assert result.record_decision and not result.approvals_complete
+    # With the first voter still eligible the same second vote completes it.
+    live = (MODELER, REVIEWER, PUBLISHER, second_reviewer)
+    result = transition(
+        ProposalState.proposed,
+        ProposalAction.approve,
+        batch,
+        _facts(PUBLISHER, decisions=first, identities=live),
+    )
+    assert (
+        result.next_state is ProposalState.approved
+        and result.executor_id == PUBLISHER.id
+    )
+
+
+def test_only_the_author_or_an_eligible_approver_may_continue() -> None:
+    """「从这里继续」 had no actor guard at all (review round 1)."""
+    timed_out = _proposal(state=ProposalState.timed_out)
+    outsider = Identity("01OUTSIDER0000000000000000", "外人", frozenset({Role.admin}))
+    for actor in (outsider, REVIEWER):  # required_role is publisher here
+        with pytest.raises(ProposalRejected) as info:
+            transition(
+                ProposalState.timed_out,
+                ProposalAction.continue_run,
+                timed_out,
+                _facts(actor),
+            )
+        assert info.value.code == FORBIDDEN_ROLE
+    for actor in (MODELER, PUBLISHER):  # the author; a reviewer holding required_role
+        assert (
+            transition(
+                ProposalState.timed_out,
+                ProposalAction.continue_run,
+                timed_out,
+                _facts(actor),
+            ).next_state
+            is ProposalState.proposed
+        )
+    stopped = _proposal(state=ProposalState.stopped)
+    with pytest.raises(ProposalRejected) as info:
+        transition(
+            ProposalState.stopped,
+            ProposalAction.continue_run,
+            stopped,
+            _facts(outsider, run_status=RunStatus.stopped, run_resumable=True),
+        )
+    assert info.value.code == FORBIDDEN_ROLE
+
+
+def test_a_replan_may_produce_a_new_draft_and_names_it_as_the_new_target() -> None:
+    """The old ``draft_is_target`` guard compared with the pre-replan target, so a
+    replan that moved the draft could never finish."""
+    revised = _proposal(state=ProposalState.revised)
+    moved = ProjectPointers(NEW_DRAFT, "01VERSION0000000000000000", RELEASE)
+    result = transition(
+        ProposalState.revised,
+        ProposalAction.replan_done,
+        revised,
+        _facts(
+            new_evidence_version=2,
+            change_note="narrowed",
+            new_target_snapshot_id=NEW_DRAFT,
+            pointers=moved,
+        ),
+    )
+    assert result.next_state is ProposalState.proposed
+    assert result.evidence_version == 2 and result.target_snapshot_id == NEW_DRAFT
+    with pytest.raises(ProposalRejected) as info:  # no target named
+        transition(
+            ProposalState.revised,
+            ProposalAction.replan_done,
+            revised,
+            _facts(new_evidence_version=2, change_note="narrowed", pointers=moved),
+        )
+    assert info.value.code == EVIDENCE_CHANGED
+    with pytest.raises(ProposalRejected) as info:  # only the author finishes it
+        transition(
+            ProposalState.revised,
+            ProposalAction.replan_done,
+            revised,
+            _facts(
+                REVIEWER,
+                new_evidence_version=2,
+                change_note="narrowed",
+                new_target_snapshot_id=NEW_DRAFT,
+            ),
+        )
+    assert info.value.code == FORBIDDEN_ROLE
+    # The data model lists no quality or draft guard on this row: approve checks both.
+
+
+def test_adopting_carries_the_new_target_into_the_transition() -> None:
+    approved = replace(_proposed(), state=ProposalState.approved)
+    result = transition(
+        ProposalState.approved,
+        ProposalAction.adopt_evidence,
+        approved,
+        _facts(new_evidence_version=2, new_target_snapshot_id=NEW_DRAFT),
+    )
+    assert result.target_snapshot_id == NEW_DRAFT and result.void_grants
+
+
+@pytest.mark.parametrize(
+    "state, action, proposal, facts, code",
+    [
+        # reject after the deadline: data-model row 未超时
+        (
+            ProposalState.proposed,
+            ProposalAction.reject,
+            _proposed(),
+            _facts(REVIEWER, now=DEADLINE + timedelta(seconds=1)),
+            TIMED_OUT,
+        ),
+        # timed_out → proposed re-validates the evidence (the stopped path was covered)
+        (
+            ProposalState.timed_out,
+            ProposalAction.continue_run,
+            _proposal(state=ProposalState.timed_out),
+            _facts(pointers=ProjectPointers(DRAFT, None, None)),
+            EVIDENCE_CHANGED,
+        ),
+        (
+            ProposalState.timed_out,
+            ProposalAction.continue_run,
+            _proposal(state=ProposalState.timed_out),
+            _facts(quality_report_valid=False),
+            QUALITY_GATE_FAILED,
+        ),
+        # approved → stopped: the author only
+        (
+            ProposalState.approved,
+            ProposalAction.stop,
+            replace(_proposed(), state=ProposalState.approved),
+            _facts(REVIEWER),
+            FORBIDDEN_ROLE,
+        ),
+        (
+            ProposalState.approved,
+            ProposalAction.stop,
+            replace(_proposed(), state=ProposalState.approved),
+            _facts(replace(MODELER, id="01OTHERMODELER0000000000000")),
+            FORBIDDEN_ROLE,
+        ),
+        # adopting the current or an older version wipes no votes
+        (
+            ProposalState.proposed,
+            ProposalAction.adopt_evidence,
+            _proposed(),
+            _facts(new_evidence_version=1),
+            EVIDENCE_CHANGED,
+        ),
+        (
+            ProposalState.proposed,
+            ProposalAction.adopt_evidence,
+            _proposed(),
+            _facts(new_evidence_version=0),
+            EVIDENCE_CHANGED,
+        ),
+        # the proposed-path adopt needs the author too
+        (
+            ProposalState.proposed,
+            ProposalAction.adopt_evidence,
+            _proposed(),
+            _facts(REVIEWER, new_evidence_version=2),
+            FORBIDDEN_ROLE,
+        ),
+        # execute re-checks the quality gate (plan.md I-3 质量门有效)
+        (
+            ProposalState.approved,
+            ProposalAction.execute,
+            replace(_proposed(), state=ProposalState.approved),
+            _facts(
+                PUBLISHER,
+                decisions=VOTE,
+                quality_passed=False,
+                grants=(
+                    ExecutionGrant(
+                        "01GRANT000000000000000000",
+                        "01PROPOSAL0000000000000000",
+                        1,
+                        PUBLISHER.id,
+                        PUBLISHER.id,
+                        T0,
+                    ),
+                ),
+            ),
+            QUALITY_GATE_FAILED,
+        ),
+    ],
+    ids=[
+        "reject-after-deadline",
+        "timed-out-continue-pointers-moved",
+        "timed-out-continue-report-stale",
+        "approved-stop-by-reviewer",
+        "approved-stop-by-other-modeler",
+        "adopt-current-version",
+        "adopt-older-version",
+        "adopt-by-reviewer",
+        "execute-quality-failed",
+    ],
+)
+def test_documented_guards_refuse(state, action, proposal, facts, code) -> None:
+    with pytest.raises(ProposalRejected) as info:
+        transition(state, action, proposal, facts)
+    assert info.value.code == code
+
+
+def test_a_published_version_without_its_snapshot_is_a_moved_baseline() -> None:
+    inconsistent = ProjectPointers(TARGET, "01VERSION0000000000000000", None)
+    assert (
+        pointers_verdict(_proposal(base_snapshot_id=RELEASE), inconsistent)
+        == "base_moved"
+    )
+    assert (
+        pointers_verdict(_proposal(base_snapshot_id=None), inconsistent) == "base_moved"
+    )
+    # and a baseline given where nothing was published is moved as well
+    assert (
+        pointers_verdict(_proposal(), ProjectPointers(TARGET, None, None))
+        == "base_moved"
+    )
+    assert (
+        pointers_verdict(
+            _proposal(), ProjectPointers(TARGET, "01VERSION0000000000000000", RELEASE)
+        )
+        == "current"
+    )
+
+
+def test_a_grant_belongs_to_one_proposal_and_to_a_qualifying_approver() -> None:
+    approved = replace(_proposed(), state=ProposalState.approved)
+    foreign = ExecutionGrant(
+        "01GRANT000000000000000000",
+        "01OTHERPROPOSAL00000000000",
+        1,
+        PUBLISHER.id,
+        PUBLISHER.id,
+        T0,
+    )
+    with pytest.raises(ProposalRejected) as info:
+        transition(
+            ProposalState.approved,
+            ProposalAction.execute,
+            approved,
+            _facts(PUBLISHER, decisions=VOTE, grants=(foreign,)),
+        )
+    assert info.value.code == EVIDENCE_CHANGED
+    # A grant naming the author (who holds the role) but nobody voted for them.
+    modeler_publisher = replace(
+        MODELER, roles=frozenset({Role.modeler, Role.publisher})
+    )
+    author_grant = ExecutionGrant(
+        "01GRANT000000000000000000",
+        approved.id,
+        1,
+        modeler_publisher.id,
+        modeler_publisher.id,
+        T0,
+    )
+    facts = _facts(
+        modeler_publisher,
+        author=modeler_publisher,
+        decisions=VOTE,
+        identities=(modeler_publisher, REVIEWER, PUBLISHER),
+        grants=(author_grant,),
+    )
+    with pytest.raises(ProposalRejected) as info:
+        transition(ProposalState.approved, ProposalAction.execute, approved, facts)
+    assert info.value.code == FORBIDDEN_ROLE
+    # Under a delegation the author is exactly the execution identity (FR-115).
+    result = transition(
+        ProposalState.approved,
+        ProposalAction.execute,
+        approved,
+        replace(facts, delegation_active=True),
+    )
+    assert result.executor_id == modeler_publisher.id
+    # A delegation never makes somebody else's grant executable.
+    with pytest.raises(ProposalRejected) as info:
+        transition(
+            ProposalState.approved,
+            ProposalAction.execute,
+            approved,
+            replace(
+                _facts(PUBLISHER, decisions=VOTE, delegation_active=True),
+                grants=(
+                    ExecutionGrant(
+                        "01GRANT000000000000000000",
+                        approved.id,
+                        1,
+                        PUBLISHER.id,
+                        PUBLISHER.id,
+                        T0,
+                    ),
+                ),
+            ),
+        )
+    assert info.value.code == FORBIDDEN_ROLE
 
 
 def test_stopping_voids_the_grant_and_stops_the_run() -> None:

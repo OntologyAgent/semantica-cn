@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import re
+import ast
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -79,16 +79,119 @@ def test_identity_route_only_answers_get(settings, client_factory) -> None:
             assert response.status_code == 405, method
 
 
-def test_no_route_switches_or_impersonates_an_identity(
+#: Words that make a path an identity concern: the DoD says the server has exactly
+#: one identity endpoint, so anything matching is held to the exact set below.
+IDENTITY_WORDS = (
+    "identit",
+    "token",
+    "key",
+    "auth",
+    "login",
+    "session",
+    "switch",
+    "impersonat",
+    "become",
+)
+#: Decorator / registration calls that declare a route: the attribute is the method.
+ROUTE_METHODS = frozenset(
+    {
+        "get",
+        "post",
+        "put",
+        "patch",
+        "delete",
+        "head",
+        "options",
+        "api_route",
+        "websocket",
+    }
+)
+PACKAGE_DIR = ROUTES_DIR.parent
+
+
+def _declared_routes(tree: ast.AST) -> set[tuple[str, str]]:
+    """(method, path) of every route declaration in ``tree``: a call whose
+    attribute is an HTTP method (or ``add_api_route``) with a path literal."""
+    found: set[tuple[str, str]] = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        if not (
+            node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            continue
+        path = node.args[0].value
+        if not path.startswith("/"):
+            continue
+        if node.func.attr in ROUTE_METHODS:
+            found.add((node.func.attr.upper(), path))
+        elif node.func.attr == "add_api_route":
+            found.add(("add_api_route", path))
+    return found
+
+
+def _identity_concern(path: str) -> bool:
+    return any(word in path.lower() for word in IDENTITY_WORDS)
+
+
+def _all_routes(app: object) -> list[tuple[str, frozenset[str]]]:
+    """Every (path, methods) the app serves, included routers flattened (FastAPI
+    >= 0.130 keeps an included router as an ``_IncludedRouter`` whose
+    ``original_router`` holds the routes)."""
+    found: list[tuple[str, frozenset[str]]] = []
+    for route in getattr(app, "routes", []):
+        methods = getattr(route, "methods", None)
+        if methods and getattr(route, "path", None):
+            found.append((route.path, frozenset(methods)))
+        for nested in ("original_router", "router", "app", "routes"):
+            inner = getattr(route, nested, None)
+            if inner is not None and (
+                isinstance(inner, list | tuple) or hasattr(inner, "routes")
+            ):
+                found.extend(_all_routes(inner))
+    return found
+
+
+def test_the_whole_package_registers_exactly_one_identity_endpoint(
     settings, client_factory
 ) -> None:
+    """DoD: 服务端只有 `GET /api/identity` 一个身份端点 — asserted as the exact
+    set on the running app, and as every route declaration in the package."""
     client, _ = _bootstrapped(settings, client_factory)
     with client:
-        paths = {getattr(route, "path", "") for route in client.app.routes}
-    for path in paths:
-        assert not re.search(
-            r"switch|impersonat|simulat|become|login-as|su/", path, re.I
-        ), path
-    for source in ROUTES_DIR.glob("*.py"):
-        text = source.read_text(encoding="utf-8")
-        assert not re.search(r"def \w*(switch|impersonat|simulat)\w*\(", text), source
+        every = _all_routes(client.app)
+    assert ("/api/identity", frozenset({"GET"})) in every, every
+    routes = {route for route in every if _identity_concern(route[0])}
+    assert routes == {("/api/identity", frozenset({"GET"}))}
+
+    declared: set[tuple[str, str, str]] = set()
+    for source in sorted(PACKAGE_DIR.rglob("*.py")):
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        for method, path in _declared_routes(tree):
+            if _identity_concern(path):
+                declared.add((str(source.relative_to(PACKAGE_DIR)), method, path))
+    assert declared == {("routes/identity.py", "GET", "/identity")}
+
+
+def test_the_endpoint_set_scan_sees_every_registration_spelling() -> None:
+    """Self-check: the spellings that survived round 1 all count as declared routes."""
+    probe = ast.parse(
+        "router = APIRouter()\n"
+        '@router.post("/identity/keys")\ndef issue(): ...\n'
+        '@router.post("/identities/{target_id}/token")\ndef token(): ...\n'
+        '@router.get("/identity/as/{target_id}")\ndef as_any(): ...\n'
+        '@router.get("/projects")\ndef projects(): ...\n'
+        'router.add_api_route("/api/identity/switch", switch, methods=["POST"])\n'
+        'document.get("identities")\n'
+        'conn.execute("SELECT COUNT(*) FROM identities")\n'
+    )
+    found = _declared_routes(probe)
+    assert found == {
+        ("POST", "/identity/keys"),
+        ("POST", "/identities/{target_id}/token"),
+        ("GET", "/identity/as/{target_id}"),
+        ("GET", "/projects"),
+        ("add_api_route", "/api/identity/switch"),
+    }

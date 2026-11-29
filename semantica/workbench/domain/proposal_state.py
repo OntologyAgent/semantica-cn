@@ -104,25 +104,28 @@ PROPOSAL_TRANSITIONS: dict[
         ProposalState.proposed,
         ("author_adopts", "newer_evidence"),
     ),
+    # data-model.md ``revised → proposed``: 依据版本递增，写明改了什么. The new
+    # draft the replan produced may differ from the old target; ``approve`` checks
+    # the draft and the quality gate against the adopted target.
     (ProposalState.revised, ProposalAction.replan_done): (
         ProposalState.proposed,
         (
+            "author_finishes_replan",
             "evidence_incremented",
             "change_note_present",
-            "quality_passed",
-            "draft_is_target",
+            "new_target_present",
         ),
     ),
     (ProposalState.revised, ProposalAction.back_to_draft): (ProposalState.draft, ()),
     (ProposalState.rejected, ProposalAction.back_to_draft): (ProposalState.draft, ()),
     (ProposalState.stopped, ProposalAction.continue_run): (
         ProposalState.proposed,
-        ("run_resumable", "evidence_revalidated"),
+        ("continuer_allowed", "run_resumable", "evidence_revalidated"),
     ),
     (ProposalState.stopped, ProposalAction.back_to_draft): (ProposalState.draft, ()),
     (ProposalState.timed_out, ProposalAction.continue_run): (
         ProposalState.proposed,
-        ("evidence_revalidated",),
+        ("continuer_allowed", "evidence_revalidated"),
     ),
     (ProposalState.approved, ProposalAction.adopt_evidence): (
         ProposalState.proposed,
@@ -137,6 +140,7 @@ PROPOSAL_TRANSITIONS: dict[
         (
             "grant_live",
             "pointers_match_evidence",
+            "quality_passed",
             "executor_has_role",
             "trigger_allowed",
         ),
@@ -175,6 +179,11 @@ class GuardFacts:
         grants: Execution grants issued for this proposal.
         timeout_minutes: Approval timeout of the policy in force.
         trigger: ``page`` when a person clicks, ``run_engine`` when the run resumes.
+        delegation_active: Whether a delegation (FR-115) is in force for this
+            action class and initiator — then the execution identity is the
+            author, not an approver.
+        new_target_snapshot_id: The target of the newest evidence version, when
+            a replan or an adopted version moved the draft.
 
     """
 
@@ -195,6 +204,8 @@ class GuardFacts:
     grants: tuple[ExecutionGrant, ...] = ()
     timeout_minutes: int = 15
     trigger: str = "page"
+    delegation_active: bool = False
+    new_target_snapshot_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -210,6 +221,8 @@ class Transition:
         executor_id: The last qualifying approver, once the count is reached;
             for ``execute`` the grant's execution identity.
         evidence_version: The evidence version the proposal carries afterwards.
+        target_snapshot_id: The target snapshot the proposal carries afterwards,
+            when a replan or an adopted version moved it; ``None`` leaves it.
         supersede_decisions: Earlier decisions are kept but marked superseded.
         deadline_at: New stop time when the proposal (re-)enters ``proposed``.
         final_minutes_at: Two minutes before ``deadline_at``.
@@ -223,6 +236,7 @@ class Transition:
     approvals_complete: bool = False
     executor_id: str | None = None
     evidence_version: int | None = None
+    target_snapshot_id: str | None = None
     supersede_decisions: bool = False
     deadline_at: datetime | None = None
     final_minutes_at: datetime | None = None
@@ -235,10 +249,14 @@ def pointers_verdict(proposal: Proposal, pointers: ProjectPointers) -> EvidenceV
     """Compare the project pointers with the proposal's evidence, whatever its state."""
     if pointers.draft_head_snapshot_id != proposal.target_snapshot_id:
         return "draft_moved"
-    expected_base = (
-        pointers.published_snapshot_id if pointers.has_published_version else None
-    )
-    if proposal.base_snapshot_id != expected_base:
+    if pointers.has_published_version:
+        # A published version without its snapshot is not a baseline anybody
+        # can name: moved, never "current" (fail closed on the inconsistent pair).
+        if pointers.published_snapshot_id is None:
+            return "base_moved"
+        if proposal.base_snapshot_id != pointers.published_snapshot_id:
+            return "base_moved"
+    elif proposal.base_snapshot_id is not None:
         return "base_moved"
     return "current"
 
@@ -309,12 +327,15 @@ def _is_author(actor: Identity, proposal: Proposal) -> bool:
 
 
 def _live_grant(proposal: Proposal, facts: GuardFacts) -> ExecutionGrant | None:
-    """The unused, un-voided grant for the proposal's current evidence version."""
+    """The unused, un-voided grant *of this proposal* for its current evidence
+    version."""
     return next(
         (
             g
             for g in facts.grants
-            if g.is_live and g.evidence_version == proposal.evidence_version
+            if g.is_live
+            and g.proposal_id == proposal.id
+            and g.evidence_version == proposal.evidence_version
         ),
         None,
     )
@@ -415,16 +436,38 @@ def _params_present(proposal: Proposal, facts: GuardFacts) -> None:
 
 
 def _may_stop(proposal: Proposal, facts: GuardFacts) -> None:
-    if Role.modeler not in facts.actor.roles and not _is_author(facts.actor, proposal):
+    """rest-api.md ``POST /proposals/{id}/stop``: 作者."""
+    if not _is_author(facts.actor, proposal):
+        raise ProposalRejected(FORBIDDEN_ROLE, "only the author may stop the wait")
+
+
+def _continuer_allowed(proposal: Proposal, facts: GuardFacts) -> None:
+    """「从这里继续」: the author, or a reviewer who holds ``required_role``
+    (the people who could have decided it). Nobody else resumes a wait."""
+    if _is_author(facts.actor, proposal):
+        return
+    if not is_reviewer(facts.actor) or proposal.required_role not in facts.actor.roles:
         raise ProposalRejected(
-            FORBIDDEN_ROLE, "only the author or a modeler may stop the run"
+            FORBIDDEN_ROLE, "only the author or an eligible approver may continue"
         )
 
 
 def _author_adopts(proposal: Proposal, facts: GuardFacts) -> None:
+    """The author adopts a new evidence version into their own proposal.
+
+    rest-api.md line 127 says 评审者; the recorded decision (reasons canvas) is
+    the author: a reviewer never edits a proposal, they decide on it.
+    """
     if not _is_author(facts.actor, proposal) or Role.modeler not in facts.actor.roles:
         raise ProposalRejected(
             FORBIDDEN_ROLE, "only the author may adopt a new evidence version"
+        )
+
+
+def _author_finishes_replan(proposal: Proposal, facts: GuardFacts) -> None:
+    if not _is_author(facts.actor, proposal) or Role.modeler not in facts.actor.roles:
+        raise ProposalRejected(
+            FORBIDDEN_ROLE, "only the author may finish the replan of a proposal"
         )
 
 
@@ -448,6 +491,13 @@ def _evidence_incremented(proposal: Proposal, facts: GuardFacts) -> None:
 def _change_note_present(proposal: Proposal, facts: GuardFacts) -> None:
     if not (facts.change_note or "").strip():
         raise ProposalRejected(BAD_REQUEST, "a finished replan must say what changed")
+
+
+def _new_target_present(proposal: Proposal, facts: GuardFacts) -> None:
+    if not facts.new_target_snapshot_id:
+        raise ProposalRejected(
+            EVIDENCE_CHANGED, "a finished replan must name the target it produced"
+        )
 
 
 def _run_resumable(proposal: Proposal, facts: GuardFacts) -> None:
@@ -481,12 +531,32 @@ def _pointers_match_evidence(proposal: Proposal, facts: GuardFacts) -> None:
 
 
 def _executor_has_role(proposal: Proposal, facts: GuardFacts) -> None:
+    """The grant's execution identity still holds ``required_role`` and is still
+    one of the people the data model allows to execute: the last qualifying
+    approver, or — under a delegation — the author (the initiator)."""
     grant = _live_grant(proposal, facts)
     assert grant is not None  # the previous guard established it
     executor = next((i for i in facts.identities if i.id == grant.executed_as), None)
     if executor is None or proposal.required_role not in executor.roles:
         raise ProposalRejected(
             FORBIDDEN_ROLE, "the execution identity no longer holds the required role"
+        )
+    if facts.delegation_active:
+        if grant.executed_as != proposal.author_id:
+            raise ProposalRejected(
+                FORBIDDEN_ROLE, "a delegated execution runs as the author"
+            )
+        return
+    voters = valid_approvers(
+        facts.decisions,
+        author_id=proposal.author_id,
+        evidence_version=proposal.evidence_version,
+    )
+    if grant.executed_as not in voters:
+        raise ProposalRejected(
+            FORBIDDEN_ROLE,
+            "the execution identity is not a qualifying approver of this evidence"
+            " version",
         )
 
 
@@ -517,10 +587,13 @@ GUARDS: dict[str, Guard] = {
     "deadline_passed": _deadline_passed,
     "params_present": _params_present,
     "may_stop": _may_stop,
+    "continuer_allowed": _continuer_allowed,
     "author_adopts": _author_adopts,
+    "author_finishes_replan": _author_finishes_replan,
     "newer_evidence": _newer_evidence,
     "evidence_incremented": _evidence_incremented,
     "change_note_present": _change_note_present,
+    "new_target_present": _new_target_present,
     "run_resumable": _run_resumable,
     "evidence_revalidated": _evidence_revalidated,
     "grant_live": _grant_live,
@@ -560,10 +633,18 @@ def transition(
         GUARDS[name](proposal, facts)
 
     if action is ProposalAction.approve:
-        voters = valid_approvers(
-            facts.decisions,
-            author_id=proposal.author_id,
-            evidence_version=proposal.evidence_version,
+        # Only votes that would still count today: an approver who lost the role
+        # (or vanished) after voting no longer counts toward the quorum.
+        still_eligible = {
+            identity.id for identity in eligible_approvers(proposal, facts.identities)
+        }
+        voters = (
+            valid_approvers(
+                facts.decisions,
+                author_id=proposal.author_id,
+                evidence_version=proposal.evidence_version,
+            )
+            & still_eligible
         ) | {facts.actor.id}
         if len(voters) < proposal.required_approvals:
             return Transition(next_state=current, record_decision=True)
@@ -588,11 +669,17 @@ def transition(
                 if action is ProposalAction.replan_done
                 else proposal.evidence_version
             ),
+            target_snapshot_id=(
+                facts.new_target_snapshot_id
+                if action is ProposalAction.replan_done
+                else None
+            ),
         )
     if action is ProposalAction.adopt_evidence:
         return Transition(
             next_state=next_state,
             evidence_version=facts.new_evidence_version,
+            target_snapshot_id=facts.new_target_snapshot_id,
             supersede_decisions=True,
             void_grants=current is ProposalState.approved,
         )

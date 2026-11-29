@@ -12,7 +12,7 @@ from __future__ import annotations
 from semantica.workbench.domain.models import PauseReason, Run, RunStatus, StopReason
 
 # ------------------------------------------------------------------ transitions
-#: Every edge of the run state diagram in plan.md, plus three the text names:
+#: Every edge of the run state diagram in plan.md — all 27, including
 #: ``queued → failed`` and ``replanning → failed`` (a process restart marks
 #: ``queued``, ``running`` and ``replanning`` as ``failed(interrupted)``) and
 #: ``failed → stopped`` (giving up, FR-108).
@@ -148,9 +148,9 @@ def can_transition(
 ) -> bool:
     """Whether the run in status ``source`` may move to ``target``.
 
-    ``run`` adds what the status alone does not know: a run stopped by a
-    rejection or a cancellation has no way back, and a run that is waiting
-    leaves that state only through its proposal.
+    ``run`` adds what the status alone does not know: a run stopped by
+    a rejection or a cancellation has no way back, and a run may enter
+    ``waiting_approval`` only with the proposal the step creates.
 
     """
     if (source, target) not in RUN_TRANSITIONS:
@@ -161,11 +161,7 @@ def can_transition(
             and run.stop_reason not in RESUMABLE_STOP_REASONS
         ):
             return False
-        if (
-            source is RunStatus.stopped
-            and target is RunStatus.waiting_approval
-            and run.stop_reason not in RESUMABLE_STOP_REASONS
-        ):
+        if target is RunStatus.waiting_approval and run.proposal_id is None:
             return False
     return True
 

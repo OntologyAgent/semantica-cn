@@ -390,4 +390,6 @@ testpaths = ["tests"]
 markers = [
     "integration: marks tests that require external services or API keys (deselect with '-m not integration')",
     "no_gensim: marks tests that must still run when gensim is absent (e.g. they assert the missing-dependency behaviour)",
+    "purity_probe: self-checks of the domain purity audit hook; they record I/O events on purpose",
+
 ]

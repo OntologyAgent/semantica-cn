@@ -112,7 +112,15 @@ def test_verify_reports_a_deleted_row(five_rows: sqlite3.Connection) -> None:
 def test_unauthenticated_requests_never_reach_the_audit_chain(
     settings, client_factory: Callable[..., TestClient]
 ) -> None:
-    auth.bootstrap(settings, out=_Out())
+    printed: list[str] = []
+
+    class _Keep(_Out):
+        def write(self, text: str) -> None:
+            printed.append(text)
+
+    auth.bootstrap(settings, out=_Keep())
+    # The preset whose key we hold; the roleless case below strips its roles.
+    name, identity_id, key = printed[0].strip().split("\t")
     client = client_factory(settings, client_kwargs={"raise_server_exceptions": False})
     with client:
         before = AuditEventRepository(open_workspace(settings.root).connect()).count()
@@ -125,10 +133,25 @@ def test_unauthenticated_requests_never_reach_the_audit_chain(
             client.get("/api/identity", headers={"Host": "evil.example"}).status_code
             == 403
         )
-        assert client.get(
-            "/api/identity",
-            headers={"Origin": "https://evil.example", "X-API-Key": "wbk_x"},
-        ).status_code in (401, 403)
+        assert (
+            client.get(
+                "/api/identity",
+                headers={"Origin": "https://evil.example", "X-API-Key": "wbk_x"},
+            ).status_code
+            == 403
+        ), "Host/Origin is refused before the key is looked at"
+        # A valid key whose identity lost every role: 403, still no audit row.
+        conn = open_workspace(settings.root).connect()
+        try:
+            with immediate(conn):
+                conn.execute(
+                    "UPDATE identities SET roles = '[]' WHERE id = ?", (identity_id,)
+                )
+        finally:
+            conn.close()
+        assert (
+            client.get("/api/identity", headers={"X-API-Key": key}).status_code == 403
+        )
         conn = open_workspace(settings.root).connect()
         try:
             assert AuditEventRepository(conn).count() == before

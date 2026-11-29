@@ -14,9 +14,11 @@ stages:
 uncovered: [6, 8, 9]           # built-in steps no external stage covers
 ```
 
-`load_stage_map(path)` in `semantica/workbench/domain/pipeline.py` validates
-the file: missing keys, duplicate stages, unknown step numbers and a built-in
-step that is neither covered nor listed as uncovered are errors.
+`load_stage_map(data: bytes | str, *, path="<stage_map>")` in
+`semantica/workbench/domain/pipeline.py` takes the file's bytes or text (the
+caller reads it; `path` only names the spot in error messages) and validates
+it: missing keys, duplicate stages, unknown step numbers and a built-in step
+that is neither covered nor listed as uncovered are errors.
 
 No map ships with the package yet. When one is added, cite the public
 documentation it was derived from and do not name a real organisation beyond

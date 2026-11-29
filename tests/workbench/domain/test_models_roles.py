@@ -102,6 +102,20 @@ GOLDEN = {
         "no_progress",
     ],
     models.StopReason: ["rejected", "approval_timeout", "by_user", "canceled"],
+    models.RunKind: [
+        "generate",
+        "import",
+        "grow",
+        "quality",
+        "shacl_validate",
+        "competency_check",
+        "dual_model",
+        "chat_turn",
+        "page_task",
+        "export",
+    ],
+    models.RunTrigger: ["console", "inpage", "page", "api"],
+    models.PlanSource: ["model", "template", "scripted"],
 }
 
 

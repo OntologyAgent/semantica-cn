@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -45,6 +46,7 @@ T0 = datetime(2026, 11, 29, 10, tzinfo=timezone.utc)
 DIAGRAM = {
     ("queued", "planning"): "计划先行适用",
     ("queued", "running"): "其余任务",
+    ("queued", "failed"): "受理后、开始前被中断（重启）",
     ("planning", "running"): "开始执行（L0/L1）",
     ("planning", "waiting_approval"): "L3 的计划批准",
     ("planning", "stopped"): "取消",
@@ -70,8 +72,12 @@ DIAGRAM = {
     ("failed", "running"): "重试该步或改参数",
     ("failed", "stopped"): "放弃",
 }
-#: Three edges the diagram does not draw but the plan's text names.
-TEXT_EDGES = {("queued", "failed"), ("replanning", "failed"), ("failed", "stopped")}
+#: Edges a reader might take for prose only; all three are drawn in plan.md.
+DRAWN_BUT_EASY_TO_MISS = {
+    ("queued", "failed"),
+    ("replanning", "failed"),
+    ("failed", "stopped"),
+}
 
 
 def _run(status: RunStatus, stop_reason: StopReason | None = None) -> Run:
@@ -90,13 +96,12 @@ def _run(status: RunStatus, stop_reason: StopReason | None = None) -> Run:
     )
 
 
-def test_the_transition_set_is_the_diagram_plus_the_three_text_edges() -> None:
-    expected = {(RunStatus(a), RunStatus(b)) for a, b in DIAGRAM} | {
-        (RunStatus(a), RunStatus(b)) for a, b in TEXT_EDGES
-    }
+def test_the_transition_set_is_exactly_the_diagram() -> None:
+    expected = {(RunStatus(a), RunStatus(b)) for a, b in DIAGRAM}
     assert RUN_TRANSITIONS == expected
     assert set(EDGE_CONDITIONS) == RUN_TRANSITIONS
     assert len(RUN_TRANSITIONS) == 27
+    assert DRAWN_BUT_EASY_TO_MISS <= set(DIAGRAM)  # drawn, not added
     assert ("approved", "stopped") not in DIAGRAM  # a proposal state, not a run
 
 
@@ -126,24 +131,30 @@ def test_every_active_status_reaches_a_terminal_or_stopped_status() -> None:
         assert seen & ends, f"{start} reaches no terminal status"
 
 
-def test_every_paused_status_can_return_to_running() -> None:
-    for paused in (
-        RunStatus.paused,
+#: Each paused status and the direct edge that resumes it (plan.md diagram).
+RESUME_EDGES = {
+    RunStatus.paused: ("paused", "running"),
+    RunStatus.stopped: ("stopped", "running"),
+    RunStatus.failed: ("failed", "running"),
+    RunStatus.handed_off: ("handed_off", "running"),
+    RunStatus.waiting_approval: ("waiting_approval", "running"),
+}
+
+
+def test_every_paused_status_has_its_direct_edge_back_to_running() -> None:
+    """Asserted edge by edge, not as reachability: with one direct edge deleted
+    a path through another status would still 'reach' running."""
+    for paused, label in RESUME_EDGES.items():
+        assert (paused, RunStatus.running) in RUN_TRANSITIONS, label
+        assert (paused, RunStatus.running) in EDGE_CONDITIONS, label
+        run = _run(paused, StopReason.by_user if paused is RunStatus.stopped else None)
+        assert can_transition(paused, RunStatus.running, run=run), label
+    # A stopped run resumes only for a resumable stop reason (see the next test).
+    assert not can_transition(
         RunStatus.stopped,
-        RunStatus.failed,
-        RunStatus.handed_off,
-        RunStatus.waiting_approval,
-    ):
-        seen, frontier = {paused}, {paused}
-        while frontier and RunStatus.running not in frontier:
-            frontier = {
-                t
-                for s in frontier
-                for t in RunStatus
-                if can_transition(s, t, run=_run(s, StopReason.by_user))
-            } - seen
-            seen |= frontier
-        assert RunStatus.running in seen, f"{paused} cannot return to running"
+        RunStatus.running,
+        run=_run(RunStatus.stopped, StopReason.rejected),
+    )
 
 
 def test_a_stopped_run_continues_only_after_a_timeout_or_a_user_stop() -> None:
@@ -233,3 +244,17 @@ def test_input_kinds_outside_the_table_are_a_client_error(kind: str) -> None:
     assert kind not in INPUT_KINDS
     with pytest.raises(ValueError, match="unknown input kind"):
         input_disposition(RunStatus.running, kind)
+
+
+def test_entering_waiting_approval_needs_a_proposal() -> None:
+    """plan.md: 进入 waiting_approval 必须带提案与停止时刻 — the status alone
+    never allows it."""
+    waiting = replace(_run(RunStatus.running), proposal_id="01PROPOSAL0000000000000000")
+    assert can_transition(RunStatus.running, RunStatus.waiting_approval, run=waiting)
+    assert can_transition(RunStatus.planning, RunStatus.waiting_approval, run=waiting)
+    bare = _run(RunStatus.running)
+    assert not can_transition(RunStatus.running, RunStatus.waiting_approval, run=bare)
+    with pytest.raises(IllegalRunTransition):
+        assert_transition(RunStatus.running, RunStatus.waiting_approval, run=bare)
+    # Leaving the status needs no proposal of its own (the decision carries it).
+    assert can_transition(RunStatus.waiting_approval, RunStatus.running, run=bare)

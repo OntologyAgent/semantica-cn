@@ -102,16 +102,19 @@ def _http(app: ASGIApp, headers: list[tuple[bytes, bytes]], **kwargs: object) ->
 
 
 # --------------------------------------------------------------------- health / pages
-def test_health_works_without_frontend_and_without_later_packages(
-    client: TestClient,
+def test_health_works_without_a_frontend_build(
+    settings: Settings, tmp_path: Path, client_factory: Callable[..., TestClient]
 ) -> None:
+    # An empty directory stands in for "nobody ran `npm run build`", so the
+    # test means the same thing on a machine that has a build checked out.
+    client = client_factory(settings, frontend_dir=tmp_path / "no-frontend")
     with client:
         body = _json(client.get("/api/health"))
     assert body["status"] == "ok" and body["capabilities"]["serialization"] is True
     assert "shacl" in body["capabilities"]
     assert (
-        body["identity_configured"] is False
-    ), "WP03 is not delivered yet: fail closed, do not pretend"
+        body["identity_configured"] is True
+    ), "WP03 is delivered: the start-up bootstrap created the preset identities"
     assert body["frontend_present"] is False
     assert body["decision_model"] is False, "the test settings point at a closed port"
     same_origin = {
@@ -127,8 +130,9 @@ def test_health_works_without_frontend_and_without_later_packages(
 
 
 def test_pages_answer_503_with_build_instructions_in_api_only_mode(
-    client: TestClient,
+    settings: Settings, tmp_path: Path, client_factory: Callable[..., TestClient]
 ) -> None:
+    client = client_factory(settings, frontend_dir=tmp_path / "no-frontend")
     response = client.get("/projects/123")
     assert response.status_code == 503
     assert response.headers["content-type"] == "application/json; charset=utf-8"

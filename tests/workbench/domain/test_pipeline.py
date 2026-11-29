@@ -81,7 +81,9 @@ BAD_MAPS = {
     "dup-stage": GOOD.replace(
         "  - {stage: Verify, steps: [7]}\n", "  - {stage: Model, steps: [7]}\n"
     ),
-    "bad-step": GOOD.replace("steps: [1, 2]", "steps: [1, 11]"),
+    # an unknown step added next to valid ones: coverage is undisturbed, so only
+    # the step-number check can refuse this map
+    "bad-step": GOOD.replace("steps: [1, 2]", "steps: [1, 2, 11]"),
     "uncovered-missing": GOOD.replace("uncovered: [6, 8, 9]", "uncovered: [6, 8]"),
     "uncovered-overlap": GOOD.replace(
         "uncovered: [6, 8, 9]", "uncovered: [6, 8, 9, 7]"
@@ -115,10 +117,14 @@ def test_bytes_and_text_load_the_same(tmp_path: Path) -> None:
     assert load_stage_map(text) == load_stage_map(text.encode("utf-8"))
 
 
-def test_no_real_organisation_is_named_in_shipped_maps() -> None:
-    """(C-004) The package ships no stage map yet; if one is added, it must not
-    name a real company. D-10: methodologies attach only through maps."""
+def test_no_stage_map_ships_and_one_would_have_to_be_citable() -> None:
+    """(C-004, D-10) No map ships: the 13→9 map of D-09 has no owner yet (open
+    question in the reasons canvas). Every shipped map would have to carry a
+    public `source:` and would be refused here if it named a real organisation."""
     maps_dir = Path(pl.__file__).parents[1] / "policy" / "stage_maps"
-    if maps_dir.is_dir():
-        for path in maps_dir.glob("*.yaml"):
-            assert "stage:" in path.read_text(encoding="utf-8"), path
+    shipped = sorted(maps_dir.glob("*.yaml")) if maps_dir.is_dir() else []
+    assert shipped == [], shipped
+    # What the check will do once a map exists: a stand-in source is fine, a
+    # named company is not.
+    assert "example.org" in GOOD
+    assert "Acme" not in GOOD and "Globex" not in GOOD

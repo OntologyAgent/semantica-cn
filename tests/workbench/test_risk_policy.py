@@ -14,7 +14,11 @@ from semantica.workbench.domain.models import RiskLevel, Role
 DEFAULT = Path(rp.__file__).parents[1] / "policy" / "risk_policy.default.yaml"
 TEXT = DEFAULT.read_text(encoding="utf-8")
 
-#: Golden rows copied from contracts/rest-api.md and data-model.md.
+#: Golden rows. From contracts/rest-api.md and data-model.md: publish (Entity 8),
+#: adjudicate (Entity 30), the route levels of run_generation and the approver
+#: role of submit_change_set (/approve: reviewer). The rest are the brief's
+#: T016 step 1 list with the role that makes the action approvable under the
+#: presets (an approver holds required_role and is not the author).
 GOLDEN = {
     # action: (level, role, approvals, delegable)
     "run_quality": (RiskLevel.L0, Role.modeler, 0, False),
@@ -27,9 +31,9 @@ GOLDEN = {
     "edit_draft": (RiskLevel.L1, Role.modeler, 0, False),
     "create_change_set": (RiskLevel.L1, Role.modeler, 0, False),
     "publish": (RiskLevel.L2, Role.publisher, 1, False),
-    "submit_change_set": (RiskLevel.L2, Role.modeler, 1, False),
+    "submit_change_set": (RiskLevel.L2, Role.reviewer, 1, False),
     "export_delivery": (RiskLevel.L2, Role.publisher, 1, True),
-    "delete_class": (RiskLevel.L2, Role.modeler, 1, True),
+    "delete_class": (RiskLevel.L2, Role.reviewer, 1, True),
     "adjudicate": (RiskLevel.L2, Role.reviewer, 1, False),
     "batch": (RiskLevel.L3, Role.reviewer, 2, False),
 }
@@ -50,19 +54,90 @@ def test_the_default_policy_matches_the_golden_rows() -> None:
         assert resolved.timeout_minutes == 15
 
 
+def test_every_cited_source_names_a_real_place() -> None:
+    """A `source:` that points at an unrelated requirement is worse than none:
+    each citation is pinned here to the text it must name."""
+    expected = {
+        "open_source": "FR-003 来源探测",
+        "open_snapshot": "FR-075 动作目录（打开产物）",
+        "ingest": "POST /projects/{id}/ingest L1",
+        "text_generation": "FR-023 文本驱动生成",
+        "edit_draft": "PATCH /projects/{id}/draft L1",
+        "create_change_set": "POST /projects/{id}/proposals L1",
+        "submit_change_set": "POST /proposals/{id}/submit L2",
+        "delete_class": "FR-050 提案状态机",
+        "adjudicate": "FR-024 双模型协同",
+        "publish": "FR-055",
+        "export_delivery": "FR-062",
+        "batch": "FR-051 批量",
+        "run_quality": "GET /runs/{id}/plan",
+        "run_generation": "POST /projects/{id}/runs",
+        "ask": "FR-070 线程追问",
+    }
+    document = rp.parse(TEXT)
+    assert set(document["actions"]) == set(expected)
+    for action, citation in expected.items():
+        assert citation in document["actions"][action]["source"], action
+    # FR-024 is 双模型协同; only the disagreement ruling may cite it.
+    cites_024 = {a for a, b in document["actions"].items() if "FR-024" in b["source"]}
+    assert cites_024 == {"adjudicate"}
+
+
+def test_under_the_presets_every_approval_requiring_action_is_approvable() -> None:
+    """rest-api.md: eligible_approvers 为空时批准不可用. The shipped policy must not
+    ship that dead end: with 建模者 as the author, every L2 action has one
+    eligible approver and the L3 batch has two."""
+    from datetime import datetime, timezone
+
+    from semantica.workbench.domain.models import Identity, Proposal
+    from semantica.workbench.domain.roles import (
+        PRESET_NAMES,
+        PRESET_ROLES,
+        eligible_approvers,
+    )
+
+    presets = tuple(
+        Identity(f"01PRESET{i:019d}", PRESET_NAMES[key], roles, is_preset=True)
+        for i, (key, roles) in enumerate(PRESET_ROLES.items())
+    )
+    modeler = next(p for p in presets if p.display_name == "建模者")
+    policy = rp.load(TEXT)
+    for action, (_, role, approvals, _) in GOLDEN.items():
+        if approvals == 0:
+            continue
+        proposal = Proposal(
+            id="01PROPOSAL0000000000000000",
+            project_id="01PROJECT00000000000000000",
+            title=action,
+            kind="action",
+            action={"tool": action},
+            evidence_version=1,
+            required_role=policy.resolve(action).required_role,
+            what="w",
+            impact={},
+            basis={},
+            target_snapshot_id="01SNAPSHOT000000000000000000",
+            risk_level=policy.resolve(action).risk_level,
+            required_approvals=approvals,
+            state="proposed",
+            author_id=modeler.id,
+            created_at=datetime(2026, 11, 30, tzinfo=timezone.utc),
+            updated_at=datetime(2026, 11, 30, tzinfo=timezone.utc),
+        )
+        assert proposal.required_role is role
+        eligible = eligible_approvers(proposal, presets)
+        assert len(eligible) >= approvals, (action, [p.display_name for p in eligible])
+
+
 def test_the_defaults_are_the_confirmed_ones() -> None:
     policy = rp.load(TEXT)
-    assert policy.defaults.approval_timeout_minutes == 15
-    assert policy.defaults.batch_threshold == 20
+    assert policy.defaults.approval_timeout_minutes == rp.DEFAULT_TIMEOUT_MINUTES
+    assert policy.defaults.batch_threshold == rp.DEFAULT_BATCH_THRESHOLD
     assert (
         policy.defaults.delegation_consecutive_approvals,
         policy.defaults.delegation_per_run_cap,
     ) == (3, 5)
     assert policy.plan_approval_levels == {RiskLevel.L3}
-    assert (
-        policy.batch_level(19) is RiskLevel.L1
-        and policy.batch_level(20) is RiskLevel.L3
-    )
 
 
 def test_the_hash_is_of_the_file_bytes_and_stable() -> None:

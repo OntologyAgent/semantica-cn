@@ -18,8 +18,8 @@ import base64
 import hashlib
 import hmac
 import logging
+import os
 import secrets
-import shutil
 import sys
 import time
 from collections.abc import Callable
@@ -32,11 +32,16 @@ import yaml
 from fastapi import Depends, Header, Request
 
 from semantica.workbench.app import ApiError
-from semantica.workbench.db.connection import Workspace, immediate
+from semantica.workbench.db.connection import (
+    Workspace,
+    current_workspace,
+    immediate,
+    open_workspace,
+)
 from semantica.workbench.db.ids import LENGTH as ULID_LENGTH
 from semantica.workbench.db.ids import new_ulid
 from semantica.workbench.domain.models import Identity, Role
-from semantica.workbench.domain.risk_policy import PolicyWatcher, RiskPolicy
+from semantica.workbench.domain.risk_policy import PolicyWatcher, RiskPolicy, load_yaml
 from semantica.workbench.domain.roles import PRESET_NAMES, PRESET_ROLES
 from semantica.workbench.repositories.audit_events import AuditEventRepository
 from semantica.workbench.repositories.identities import Identity as StoredIdentity
@@ -144,6 +149,8 @@ class BootstrapResult:
         keys: Plaintext keys of ``created`` by identity id — lives only in this process.
         policy: The policy in force after loading.
         iterations: PBKDF2 iterations used for the keys created here.
+        watcher: Serves the policy and reloads it when the file changes; also
+            reachable later through :func:`policy_watcher`.
 
     """
 
@@ -151,20 +158,29 @@ class BootstrapResult:
     keys: dict[str, str] = field(default_factory=dict, repr=False)
     policy: RiskPolicy | None = None
     iterations: int = DEFAULT_ITERATIONS
+    watcher: PolicyWatcher | None = None
 
 
 def extra_identities(path: Path) -> tuple[tuple[str, frozenset[Role]], ...]:
     """``(display_name, roles)`` pairs from ``identities.yaml``.
 
-    A missing file means none.
+    A missing file means none. Duplicate keys are refused (the strict YAML
+    loader), as in the policy file.
 
     Raises:
-        ValueError: On a malformed file.
+        ValueError: On a malformed, unreadable or duplicate-keyed file.
 
     """
     if not path.exists():
         return ()
-    document = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    try:
+        raw = path.read_bytes()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"{path}: cannot be read ({exc.__class__.__name__})") from None
+    try:
+        document = load_yaml(raw) or {}
+    except yaml.YAMLError as exc:
+        raise ValueError(f"{path}: {exc}") from None
     if not isinstance(document, dict) or set(document) - {"identities"}:
         raise ValueError(
             f"{path}: expected a top-level 'identities' list and nothing else"
@@ -220,14 +236,12 @@ def bootstrap(
         now: Clock for audit timestamps.
 
     """
-    from semantica.workbench.db.connection import open_workspace
-
     stream = sys.stdout if out is None else out
     clock = now or (lambda: datetime.now(timezone.utc))
     workspace: Workspace = open_workspace(settings.root)
     conn = workspace.connect()
     try:
-        repo, audit = IdentityRepository(conn), AuditEventRepository(conn)
+        repo = IdentityRepository(conn)
         existing = repo.list()
         wanted: list[tuple[str, str, frozenset[Role], bool]] = []
         if not existing:  # first start: the three presets
@@ -271,27 +285,90 @@ def bootstrap(
         policy_path = workspace.root / POLICY_RELPATH
         policy_path.parent.mkdir(parents=True, exist_ok=True)
         if not policy_path.exists():
-            shutil.copyfile(
-                Path(__file__).parent / "policy" / "risk_policy.default.yaml",
-                policy_path,
+            # Atomic: a crash mid-copy leaves no truncated file behind.
+            staging = policy_path.with_name(policy_path.name + ".partial")
+            staging.write_bytes(
+                (
+                    Path(__file__).parent / "policy" / "risk_policy.default.yaml"
+                ).read_bytes()
             )
+            os.replace(staging, policy_path)
 
-        def on_event(action: str, detail: dict[str, Any], outcome: str) -> None:
+        watcher = PolicyWatcher(
+            policy_path,
+            on_event=policy_auditor(settings, clock=clock),
+            read=policy_path.read_bytes,
+        )
+        policy = watcher.load_initial()
+        _watchers[str(workspace.root)] = watcher
+        return BootstrapResult(created, keys, policy, iterations, watcher)
+    finally:
+        conn.close()
+
+
+def policy_auditor(
+    settings: Any, *, clock: Callable[[], datetime] | None = None
+) -> Callable[[str, dict[str, Any], str], None]:
+    """The callback the :class:`PolicyWatcher` audits through.
+
+    Every event opens its own short-lived connection: the watcher outlives the
+    bootstrap's connection, and a later package that calls
+    :func:`policy_watcher` needs no repository of its own.
+
+    """
+    now = clock or (lambda: datetime.now(timezone.utc))
+    root = Path(settings.root).expanduser().resolve()
+
+    def on_event(action: str, detail: dict[str, Any], outcome: str) -> None:
+        workspace = current_workspace(root)
+        if workspace is None:  # closed meanwhile: nothing to audit into
+            return
+        conn = workspace.connect()
+        try:
             with immediate(conn):
-                audit.append(
+                AuditEventRepository(conn).append(
                     action=action,
                     object_type="policy",
                     object_id=str(POLICY_RELPATH),
                     outcome=outcome,
                     detail=detail,
-                    created_at=clock().isoformat(),
+                    created_at=now().isoformat(),
                     policy_hash=detail.get("to") or detail.get("hash"),
                 )
+        finally:
+            conn.close()
 
-        policy = PolicyWatcher(
-            policy_path, on_event=on_event, read=policy_path.read_bytes
-        ).load_initial()
-        return BootstrapResult(created, keys, policy, iterations)
+    return on_event
+
+
+# The watchers made by :func:`bootstrap`, by resolved workspace root.
+_watchers: dict[str, PolicyWatcher] = {}
+
+
+def policy_watcher(settings: Any) -> PolicyWatcher | None:
+    """The running application's :class:`PolicyWatcher` for ``settings``, or
+    ``None`` before the workspace was bootstrapped in this process. Its
+    ``current()`` is how a later package learns the policy in force and
+    reloads it when the file changed.
+    """
+    return _watchers.get(str(Path(settings.root).expanduser().resolve()))
+
+
+def is_configured(settings: Any) -> bool:
+    """Whether the workspace holds at least one identity — WP01's health wiring.
+
+    Never bootstraps. ``False`` when the workspace is not open or cannot be
+    read: health then says "not configured", which is the fail-closed answer.
+
+    """
+    workspace = current_workspace(Path(settings.root).expanduser().resolve())
+    if workspace is None:
+        return False
+    conn = workspace.connect()
+    try:
+        return IdentityRepository(conn).count() > 0
+    except Exception:  # noqa: BLE001 - any read failure means "not configured"
+        return False
     finally:
         conn.close()
 
@@ -404,6 +481,9 @@ __all__ = [
     "generate_api_key",
     "hash_api_key",
     "identity_id_of",
+    "is_configured",
+    "policy_auditor",
+    "policy_watcher",
     "require_role",
     "verify_api_key",
 ]

@@ -316,7 +316,7 @@
   bottom: 0;
   left: var(--rail-width);
   z-index: 20;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+  box-shadow: var(--shadow-float);
 }
 
 .sidebar__toggle {

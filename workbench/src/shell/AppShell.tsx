@@ -112,14 +112,9 @@ function Rail({ current }: { current: string }) {
   );
 }
 
-// The sidebar lists the pages of the module the person is in. Today every
-// module is one page; later work packages add their pages next to it.
-function modulePages(current: string) {
-  const module = matchRoute(current);
-  if (!module) return [];
-  return routes.filter((route) => route.nav && route.path === module.path);
-}
-
+// The sidebar is the labelled list of every destination: undelivered ones carry
+// their badge here. The rail is the same modules as icons, so they stay
+// reachable when the sidebar is folded. Grouped by module once one has pages.
 function Sidebar({
   current,
   collapsed,
@@ -132,8 +127,6 @@ function Sidebar({
   onToggle: () => void;
 }) {
   const { t } = useTranslation();
-  const module = matchRoute(current);
-  const pages_ = modulePages(current);
   return (
     <nav
       className={`sidebar${collapsed ? ' sidebar--collapsed' : ''}${drawer ? ' sidebar--drawer' : ''}`}
@@ -152,33 +145,26 @@ function Sidebar({
         <MenuIcon />
       </button>
       {!collapsed && (
-        <>
-          {module && pages_.length > 1 && (
-            <p className="sidebar__heading" data-m="sidebar-heading">
-              {t(module.labelKey)}
-            </p>
-          )}
-          <ul className="sidebar__list">
-            {pages_.map((route) => {
-              const selected = current === route.path;
-              const label = t(route.labelKey);
-              return (
-                <li key={route.path}>
-                  <Link
-                    to={route.path}
-                    className={`sidebar__item${selected ? ' sidebar__item--selected' : ''}`}
-                    current={selected}
-                    title={label}
-                    after={drawer ? onToggle : undefined}
-                  >
-                    <span className="sidebar__label">{label}</span>
-                    {!route.delivered && <span className="sidebar__badge">{t('nav.notDelivered')}</span>}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </>
+        <ul className="sidebar__list">
+          {routes.map((route) => {
+            const selected = current === route.path;
+            const label = t(route.labelKey);
+            return (
+              <li key={route.path}>
+                <Link
+                  to={route.path}
+                  className={`sidebar__item${selected ? ' sidebar__item--selected' : ''}`}
+                  current={selected}
+                  title={label}
+                  after={drawer ? onToggle : undefined}
+                >
+                  <span className="sidebar__label">{label}</span>
+                  {!route.delivered && <span className="sidebar__badge">{t('nav.notDelivered')}</span>}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </nav>
   );
@@ -229,11 +215,19 @@ for (const route of routes) {
 }
 
 function Content() {
+  const { t } = useTranslation();
   const { pathname, state } = useLocation();
   const route = matchRoute(pathname);
   const Page = route ? pages.get(route.path) : undefined;
   if (!route) return <NotFound />;
-  if (!Page || state === 'not-delivered') return <NotDelivered />;
+  // An undelivered module is still a screen: the noun h1, then the one-line state.
+  if (!Page) {
+    return (
+      <PageFrame title={t(route.labelKey)}>
+        <NotDelivered />
+      </PageFrame>
+    );
+  }
   return <Page forcedState={state} />;
 }
 

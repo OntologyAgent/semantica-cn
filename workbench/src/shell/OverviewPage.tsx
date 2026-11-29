@@ -22,8 +22,9 @@ type FetchState<T> =
   | { kind: 'ready'; value: T; at: string }
   | { kind: 'error'; error: ApiError; lastOk: string | null };
 
+// Fetching block with its five states. A language switch does not refetch:
+// the data does not depend on the language, the copy is chosen at render time.
 function useFetch<T>(path: string): [FetchState<T>, () => void] {
-  const { i18n } = useTranslation();
   const [state, setState] = useState<FetchState<T>>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -33,11 +34,12 @@ function useFetch<T>(path: string): [FetchState<T>, () => void] {
       .then((value) => setState({ kind: 'ready', value, at: new Date().toISOString() }))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
+        // Not an ApiError means the server could not be reached at all (status 0 → Offline).
         if (error instanceof ApiError) setState({ kind: 'error', error, lastOk: null });
-        else setState({ kind: 'error', error: new ApiError(0, 'OFFLINE', i18n.t('state.offlineTitle')), lastOk: null });
+        else setState({ kind: 'error', error: new ApiError(0, 'OFFLINE', ''), lastOk: null });
       });
     return () => controller.abort();
-  }, [path, attempt, i18n.language]);
+  }, [path, attempt]);
   return [state, () => setAttempt((n) => n + 1)];
 }
 

@@ -98,7 +98,7 @@
       "errorWhat": "发生了什么",
       "errorWhy": "为什么",
       "errorNext": "能做什么",
-      "errorLastOk": "上次正常：{{time}}",
+      "errorLastOkLabel": "上次正常",
       "partialTitle": "部分内容没有加载",
       "partialHelp": "页面的其余部分仍然正确；下面标出的部分缺失。",
       "forbiddenTitle": "没有权限",

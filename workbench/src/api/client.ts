@@ -1,7 +1,7 @@
 // The one place that talks to the server and the one place that reads the
 // key. Every request carries `X-API-Key`; a non-2xx answer is parsed into the
-// unified error shape once, here.
-import { clearActiveKey, getActiveKey } from '../security/keys';
+// unified error shape once, here. Nothing thrown ever contains the key.
+import { getActiveKey, reportUnauthorized } from '../security/keys';
 
 /** A non-2xx answer from the server, already in the contract's error shape. */
 export class ApiError extends Error {
@@ -41,18 +41,21 @@ export class OfflineError extends Error {
   }
 }
 
-export type Listener = (event: 'unauthorized') => void;
-const listeners = new Set<Listener>();
-
-/** Be told when the server rejected the key (the shell returns to the key gate). */
-export function onUnauthorized(listener: Listener): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
 type HeadersInit = Record<string, string>;
+
+function toHeaders(given: RequestInit['headers'] | undefined): HeadersInit {
+  const headers: HeadersInit = {};
+  if (given instanceof Headers) {
+    given.forEach((value, name) => {
+      headers[name] = value;
+    });
+  } else if (Array.isArray(given)) {
+    for (const [name, value] of given) headers[name] = value;
+  } else if (given) {
+    Object.assign(headers, given);
+  }
+  return headers;
+}
 
 async function readError(response: Response): Promise<ApiError> {
   let code = `HTTP_${response.status}`;
@@ -73,39 +76,35 @@ async function readError(response: Response): Promise<ApiError> {
 }
 
 /**
- * `fetch` with the key attached and the error shape parsed.
- * Never includes the key in anything it throws.
+ * Send with an explicit key — the only line in the application that puts a key
+ * on a request. A non-2xx answer (including a rejected candidate key) is an
+ * `ApiError`; nothing here touches the active key.
  */
-export async function request(path: string, init: RequestInit = {}): Promise<Response> {
-  const headers: HeadersInit = {};
-  const given = init.headers;
-  if (given instanceof Headers) {
-    given.forEach((value, name) => {
-      headers[name] = value;
-    });
-  } else if (Array.isArray(given)) {
-    for (const [name, value] of given) headers[name] = value;
-  } else if (given) {
-    Object.assign(headers, given);
-  }
-  const key = getActiveKey();
-  if (key !== null) headers['X-API-Key'] = key;
-
+export async function requestWithKey(key: string, path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = { ...toHeaders(init.headers), 'X-API-Key': key };
   let response: Response;
   try {
     response = await fetch(path, { ...init, headers, credentials: 'same-origin', cache: 'no-store' });
   } catch {
     throw new OfflineError(); // the fetch error may echo the request headers: drop it
   }
-  if (!response.ok) {
-    const error = await readError(response);
-    if (response.status === 401) {
-      clearActiveKey();
-      for (const listener of listeners) listener('unauthorized');
-    }
+  if (!response.ok) throw await readError(response);
+  return response;
+}
+
+/**
+ * `fetch` with the active key attached and the error shape parsed. A 401
+ * forgets the active key and tells the shell (it returns to the key gate).
+ */
+export async function request(path: string, init: RequestInit = {}): Promise<Response> {
+  const key = getActiveKey();
+  if (key === null) throw new ApiError(0, 'NO_KEY', 'no key is set');
+  try {
+    return await requestWithKey(key, path, init);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) reportUnauthorized();
     throw error;
   }
-  return response;
 }
 
 export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -113,7 +112,11 @@ export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T>
   return (await response.json()) as T;
 }
 
-export async function sendJson<T>(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: unknown): Promise<T> {
+export async function sendJson<T>(
+  path: string,
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  body?: unknown,
+): Promise<T> {
   const response = await request(path, {
     method,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },

@@ -35,8 +35,8 @@ export function ErrorState({ what, why, next, code, lastOk, onRetry }: ErrorStat
             <dd>{next}</dd>
           </>
         )}
-        <dt>{t('state.errorLastOk', { time: '' }).replace(/[:：]\s*$/, '')}</dt>
-        <dd>
+        <dt>{t('state.errorLastOkLabel')}</dt>
+        <dd data-m="error-last-ok">
           {lastOk
             ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lastOk))
             : t('common.never')}

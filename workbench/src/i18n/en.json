@@ -98,7 +98,7 @@
       "errorWhat": "What happened",
       "errorWhy": "Why",
       "errorNext": "What you can do",
-      "errorLastOk": "Last known good: {{time}}",
+      "errorLastOkLabel": "Last known good",
       "partialTitle": "Some content did not load",
       "partialHelp": "The rest of the page is still correct; the part marked below is missing.",
       "forbiddenTitle": "No permission",

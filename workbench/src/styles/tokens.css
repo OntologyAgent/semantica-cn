@@ -43,6 +43,9 @@
   --attention-ink: #92400e;
   --attention-border: #d9a945;
 
+  /* shadows are for floating layers only (drawers, sheets, menus), one level */
+  --shadow-float: 0 4px 16px rgb(0 0 0 / 0.12);
+
   --machine-ground: var(--surface);
   --machine-raised: var(--raised);
   --machine-border: var(--border);

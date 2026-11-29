@@ -350,10 +350,23 @@ def call_hook(dotted: str, settings: Settings) -> bool:
     return True
 
 
+def _current_workspace(settings: Settings) -> object | None:
+    """The workspace ``open_workspace`` registered for ``settings.root``.
+
+    ``None`` while WP02's module is not delivered; the module itself decides
+    what is open (one process, one workspace).
+    """
+    module = _optional_module("semantica.workbench.db.connection")
+    if module is None:
+        return None
+    return module.current_workspace(settings.root)
+
+
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     for hook in STARTUP_HOOKS:
         call_hook(hook, app.state.settings)
+    app.state.workbench = _current_workspace(app.state.settings)
     yield
     for hook in SHUTDOWN_HOOKS:
         call_hook(hook, app.state.settings)

@@ -533,15 +533,19 @@ def test_shutdown_hooks_run_for_delivered_modules(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[str] = []
+    opened = object()  # stands for the workspace the fake module has open
     fake_db = ModuleType("semantica.workbench.db.connection")
     setattr(fake_db, "open_workspace", lambda cfg: calls.append("open"))
     setattr(fake_db, "close_workspace", lambda cfg: calls.append("close"))
+    # The same module also answers "which workspace is open" (WP02 contract).
+    setattr(fake_db, "current_workspace", lambda root: opened if calls else None)
     monkeypatch.setitem(
         sys.modules, "semantica.workbench.db", ModuleType("semantica.workbench.db")
     )
     monkeypatch.setitem(sys.modules, "semantica.workbench.db.connection", fake_db)
-    with client_factory(settings):
+    with client_factory(settings) as client:
         assert calls == ["open"]
+        assert client.app.state.workbench is opened
     assert calls == ["open", "close"]
 
 

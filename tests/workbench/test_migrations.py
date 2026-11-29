@@ -1,0 +1,726 @@
+"""Migrations and the initial schema (WP02 T007, T008).
+
+The schema is a contract for the whole mission, so these tests pin it: which
+tables and triggers exist, that the file never reads a clock, that a minimal
+fixture satisfies every foreign key, and that each uniqueness rule really rejects
+its duplicate. The migration runner itself is checked for ordering, idempotence,
+atomic failure and tamper detection.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from semantica.workbench.db.connection import connect, immediate
+from semantica.workbench.db.migrations import (
+    MIGRATIONS_DIR,
+    MigrationChanged,
+    applied_migrations,
+    migrate,
+)
+
+NOW = lambda: datetime(2026, 11, 29, 10, 0, tzinfo=timezone.utc)  # noqa: E731
+INIT = "001_init.sql"
+TABLES = {
+    "identities",
+    "projects",
+    "sources",
+    "term_maps",
+    "snapshots",
+    "import_censuses",
+    "quality_reports",
+    "diffs",
+    "proposals",
+    "decisions",
+    "published_versions",
+    "execution_grants",
+    "evidence_versions",
+    "plans",
+    "runs",
+    "run_steps",
+    "tool_calls",
+    "threads",
+    "messages",
+    "event_counters",
+    "event_log",
+    "export_bundles",
+    "audit_events",
+    "usage",
+    "budgets",
+    "delegation_grants",
+    "judgments",
+    "view_states",
+    "capability_questions",
+    "requirements",
+    "alignments",
+    "modeling_governance",
+    "run_feedback",
+    "adjudications",
+}
+APPEND_ONLY = ("audit_events", "judgments", "run_feedback", "adjudications")
+T0 = "2026-11-29T10:00:00+00:00"
+U = "01" + "0" * 24  # a ULID-shaped prefix
+
+
+def _ulid(char: str, n: int = 1) -> str:
+    return "01" + char * 22 + f"{n:02d}"
+
+
+def _write(dir_: Path, name: str, sql: str) -> None:
+    dir_.mkdir(exist_ok=True)
+    (dir_ / name).write_text(sql, encoding="utf-8")
+
+
+# --------------------------------------------------------------------- runner
+def test_migrations_apply_in_name_order_and_are_idempotent(tmp_path: Path) -> None:
+    _write(tmp_path, "002_second.sql", "INSERT INTO t VALUES (2);")
+    _write(
+        tmp_path,
+        "001_first.sql",
+        "CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (1);",
+    )
+    _write(
+        tmp_path,
+        "003_third.sql",
+        "-- a trigger body contains semicolons\n"
+        "CREATE TRIGGER t_trig BEFORE INSERT ON t\nBEGIN\n"
+        "  SELECT RAISE(ABORT, 'no');\nEND;\n",
+    )
+    conn = connect(tmp_path / "db.sqlite")
+    assert migrate(conn, tmp_path, now=NOW) == [
+        "001_first.sql",
+        "002_second.sql",
+        "003_third.sql",
+    ]
+    assert applied_migrations(conn) == [
+        (name, __import__("hashlib").sha256((tmp_path / name).read_bytes()).hexdigest())
+        for name in ("001_first.sql", "002_second.sql", "003_third.sql")
+    ]
+    assert [r[0] for r in conn.execute("SELECT n FROM t ORDER BY n")] == [
+        1,
+        2,
+    ], "name order, two per line"
+    assert migrate(conn, tmp_path, now=NOW) == [], "already applied: nothing runs again"
+    with pytest.raises(sqlite3.IntegrityError, match="no"):
+        with immediate(conn):
+            conn.execute("INSERT INTO t VALUES (3)")
+    assert [r[0] for r in conn.execute("SELECT applied_at FROM schema_migrations")] == [
+        NOW().isoformat()
+    ] * 3
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "01_short.sql",
+        "1234_toolong.sql",
+        "1_Bad-Name.sql",
+        "010_Upper.sql",
+        "010_has space.sql",
+    ],
+)
+def test_file_names_outside_the_convention_are_rejected(
+    tmp_path: Path, name: str
+) -> None:
+    _write(tmp_path, name, "SELECT 1;")
+    conn = connect(tmp_path / "db.sqlite")
+    with pytest.raises(ValueError, match=name):
+        migrate(conn, tmp_path, now=NOW)
+
+
+def test_a_failing_migration_leaves_neither_half_a_schema_nor_a_record(
+    tmp_path: Path,
+) -> None:
+    _write(tmp_path, "001_ok.sql", "CREATE TABLE a (x INTEGER);")
+    _write(
+        tmp_path,
+        "002_broken.sql",
+        "CREATE TABLE b (x INTEGER);\nINSERT INTO a VALUES (1);\nCREATE TABLE a (x"
+        " INTEGER);",
+    )
+    conn = connect(tmp_path / "db.sqlite")
+    with pytest.raises(sqlite3.OperationalError, match="already exists"):
+        migrate(conn, tmp_path, now=NOW)
+    assert [r[0] for r in conn.execute("SELECT filename FROM schema_migrations")] == [
+        "001_ok.sql"
+    ]
+    tables = {
+        r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+    }
+    assert (
+        "a" in tables and "b" not in tables
+    ), "the statement before the failure was rolled back with the whole file"
+    assert conn.execute("SELECT COUNT(*) FROM a").fetchone()[0] == 0
+    assert not conn.in_transaction
+    _write(tmp_path, "002_broken.sql", "CREATE TABLE b (x INTEGER);")  # repaired
+    assert migrate(conn, tmp_path, now=NOW) == ["002_broken.sql"]
+
+
+def test_changing_an_applied_file_is_a_migration_changed_error(tmp_path: Path) -> None:
+    _write(tmp_path, "001_init.sql", "CREATE TABLE a (x INTEGER);")
+    conn = connect(tmp_path / "db.sqlite")
+    migrate(conn, tmp_path, now=NOW)
+    _write(
+        tmp_path, "001_init.sql", "CREATE TABLE a (x TEXT);"
+    )  # one character, different meaning
+    with pytest.raises(MigrationChanged, match="001_init.sql"):
+        migrate(conn, tmp_path, now=NOW)
+    with pytest.raises(MigrationChanged):
+        migrate(conn, tmp_path / "elsewhere", now=NOW)  # an applied file that vanished
+
+
+# --------------------------------------------------------------------- schema shape
+@pytest.fixture
+def migrated() -> sqlite3.Connection:
+    conn = connect(":memory:")
+    assert migrate(conn, MIGRATIONS_DIR, now=NOW) == [INIT]
+    return conn
+
+
+def _objects(conn: sqlite3.Connection, kind: str) -> set[str]:
+    return {
+        r[0]
+        for r in conn.execute("SELECT name FROM sqlite_master WHERE type = ?", (kind,))
+    }
+
+
+def test_schema_has_exactly_the_expected_tables_triggers_and_views(
+    migrated: sqlite3.Connection,
+) -> None:
+    assert _objects(migrated, "table") - {"sqlite_sequence"} == TABLES | {
+        "schema_migrations"
+    }
+    assert _objects(migrated, "view") == set()
+    expected_triggers = {
+        f"{t}_{suffix}"
+        for t in APPEND_ONLY
+        for suffix in ("reject_update", "reject_delete")
+    }
+    assert _objects(migrated, "trigger") == expected_triggers
+
+
+def test_schema_sql_never_reads_a_clock_and_has_no_real_money(
+    migrated: sqlite3.Connection,
+) -> None:
+    sql = "\n".join(
+        line
+        for line in (MIGRATIONS_DIR / INIT).read_text(encoding="utf-8").splitlines()
+        if not line.strip().startswith("--")
+    ).upper()
+    for forbidden in (
+        "CURRENT_TIMESTAMP",
+        "DATETIME('NOW'",
+        " STRFTIME(",
+        "JULIANDAY(",
+    ):
+        assert forbidden not in sql, forbidden
+    for money in ("COST", "LIMIT_AMOUNT"):  # decimals are TEXT, never binary floats
+        assert re.search(rf"{money}\s+TEXT", sql) and not re.search(
+            rf"{money}\s+REAL", sql
+        )
+    for table in TABLES | {"schema_migrations"}:
+        for column in migrated.execute(f"PRAGMA table_info({table})").fetchall():
+            assert (
+                "time" not in str(column["dflt_value"]).lower()
+                and "date" not in str(column["dflt_value"]).lower()
+            ), (table, column["name"], column["dflt_value"])
+
+
+def _minimal(conn: sqlite3.Connection) -> dict[str, str]:
+    """Insert one row per table in dependency order; returns the ids used."""
+    ids = {
+        name: _ulid(chr(ord("A") + i))
+        for i, name in enumerate(
+            "IDENT PROJ SNAP QUAL DIFF PROP DEC PUBV EXGR EVVI PLAN RUN STEP TOOL THRD"
+            " MSG EXBU"
+            " JUDG VIEW CAPQ REQW ALIGN FEED ADJU USAG BUDG DELG".split()
+        )
+    }
+    i, p, s = ids["IDENT"], ids["PROJ"], ids["SNAP"]
+    rows = [
+        (
+            "INSERT INTO identities (id, display_name, api_key_hash, roles) VALUES (?,"
+            " 'n', ?, ?)",
+            (i, "h" * 64, '["modeler"]'),
+        ),
+        (
+            "INSERT INTO projects (id, name, base_uri, default_thresholds, created_by,"
+            " created_at, updated_at)"
+            " VALUES (?, 'p', 'https://example.org/x/', '{}', ?, ?, ?)",
+            (p, i, T0, T0),
+        ),
+        (
+            "INSERT INTO sources (id, project_id, kind, allowed_root, location,"
+            " status, created_at)"
+            " VALUES (?, ?, 'dataset', 'uploads', 'a.json', 'available', ?)",
+            (_ulid("Z", 1), p, T0),
+        ),
+        (
+            "INSERT INTO term_maps (project_id, kind, source_name, identifier, label,"
+            " suggested_by, origin, updated_at)"
+            " VALUES (?, 'class', '客户', 'Customer', '客户', 'rule', 'auto', ?)",
+            (p, T0),
+        ),
+        (
+            "INSERT INTO snapshots (id, project_id, content_hash, origin,"
+            " kernel_version, adapter_version, params,"
+            " source_fingerprints, term_map_hash, created_at) VALUES (?, ?, ?,"
+            " 'generated', 'k', 'a', '{}', '[]', 't', ?)",
+            (s, p, "a" * 64, T0),
+        ),
+        (
+            "INSERT INTO import_censuses (snapshot_id, source_triples,"
+            " modeled_triples, unmodeled, created_at)"
+            " VALUES (?, 10, 7, ?, ?)",
+            (s, '[{"category":"individual","count":3}]', T0),
+        ),
+        (
+            "INSERT INTO runs (id, project_id, kind, trigger, status, title,"
+            " created_at, initiated_by, policy_hash,"
+            " source_fingerprints) VALUES (?, ?, 'generate', 'page', 'completed', 'r',"
+            " ?, ?, 'p', '[]')",
+            (ids["RUN"], p, T0, i),
+        ),
+        (
+            "INSERT INTO quality_reports (id, snapshot_id, thresholds, passed, checks,"
+            " kernel_report, created_by_run_id,"
+            " created_at) VALUES (?, ?, '{}', 1, '[]', '{}', ?, ?)",
+            (ids["QUAL"], s, ids["RUN"], T0),
+        ),
+        (
+            "INSERT INTO diffs (id, project_id, base_snapshot_id, target_snapshot_id,"
+            " summary, detail, created_at)"
+            " VALUES (?, ?, NULL, ?, '{}', '[]', ?)",
+            (ids["DIFF"], p, s, T0),
+        ),
+        (
+            "INSERT INTO proposals (id, project_id, title, kind, run_id, step_seq,"
+            " required_role, what, impact, basis,"
+            " target_snapshot_id, diff_id, quality_report_id, risk_level,"
+            " required_approvals, state, author_id,"
+            " created_at, updated_at) VALUES (?, ?, 't', 'change_set', ?, 2,"
+            " 'publisher', 'w', '{}', '{}', ?, ?, ?,"
+            " 'L2', 1, 'proposed', ?, ?, ?)",
+            (ids["PROP"], p, ids["RUN"], s, ids["DIFF"], ids["QUAL"], i, T0, T0),
+        ),
+        (
+            "INSERT INTO decisions (id, proposal_id, actor_id, action,"
+            " evidence_target_snapshot_id, evidence_version,"
+            " assurance, policy_hash, created_at) VALUES (?, ?, ?, 'approve', ?, 1,"
+            " 'local', 'p', ?)",
+            (ids["DEC"], ids["PROP"], i, s, T0),
+        ),
+        (
+            "INSERT INTO execution_grants (id, proposal_id, evidence_version,"
+            " executed_as, granted_by, created_at)"
+            " VALUES (?, ?, 1, ?, ?, ?)",
+            (ids["EXGR"], ids["PROP"], i, i, T0),
+        ),
+        (
+            "INSERT INTO evidence_versions (proposal_id, version, base_snapshot_id,"
+            " target_snapshot_id, diff_id,"
+            " quality_report_id, created_at) VALUES (?, 1, NULL, ?, ?, ?, ?)",
+            (ids["PROP"], s, ids["DIFF"], ids["QUAL"], T0),
+        ),
+        (
+            "INSERT INTO plans (id, run_id, goal, steps, tools, impact, estimates,"
+            " source, fingerprint, created_at)"
+            " VALUES (?, ?, 'g', '[]', '[]', '{}', '{}', 'scripted', ?, ?)",
+            (ids["PLAN"], ids["RUN"], "f" * 64, T0),
+        ),
+        (
+            "INSERT INTO run_steps (id, run_id, seq, title, status) VALUES (?, ?, 1,"
+            " 's', 'completed')",
+            (ids["STEP"], ids["RUN"]),
+        ),
+        (
+            "INSERT INTO tool_calls (id, run_id, step_seq, tool_name, risk_level,"
+            " policy_hash, args, status,"
+            " created_at) VALUES (?, ?, 1, 'run_generation', 'L1', 'p', '{}',"
+            " 'completed', ?)",
+            (ids["TOOL"], ids["RUN"], T0),
+        ),
+        (
+            "INSERT INTO threads (id, project_id, scope, run_id, created_by,"
+            " created_at)"
+            " VALUES (?, ?, 'run', ?, ?, ?)",
+            (ids["THRD"], p, ids["RUN"], i, T0),
+        ),
+        (
+            "INSERT INTO messages (id, thread_id, seq, role, kind, content,"
+            " through_event_seq, created_at)"
+            " VALUES (?, ?, 1, 'user', 'append', 'hi', 0, ?)",
+            (ids["MSG"], ids["THRD"], T0),
+        ),
+        (
+            "INSERT INTO judgments (id, project_id, run_id, purpose, state_ref,"
+            " question, answer, probability,"
+            " confidence, probabilities, latency_ms, model, created_at)"
+            " VALUES (?, ?, ?, 'term_mapping', 'sha', '{}', '{}', 0.9, 0.9, '{}', 12,"
+            " 'm', ?)",
+            (ids["JUDG"], p, ids["RUN"], T0),
+        ),
+        (
+            "INSERT INTO view_states (id, project_id, view_key, state, updated_at)"
+            " VALUES (?, ?, 'classes', '{}', ?)",
+            (ids["VIEW"], p, T0),
+        ),
+        (
+            "INSERT INTO capability_questions (id, project_id, question, created_at,"
+            " updated_at)"
+            " VALUES (?, ?, 'q', ?, ?)",
+            (ids["CAPQ"], p, T0, T0),
+        ),
+        (
+            "INSERT INTO requirements (id, project_id, title, detail, created_at,"
+            " updated_at)"
+            " VALUES (?, ?, 't', 'd', ?, ?)",
+            (ids["REQW"], p, T0, T0),
+        ),
+        (
+            "INSERT INTO alignments (id, project_id, local_identifier, vocabulary,"
+            " external_iri, external_label,"
+            " relation, created_by, created_at) VALUES (?, ?, 'Customer', 'FIBO',"
+            " 'https://x/Y', 'Y', 'exact', ?, ?)",
+            (ids["ALIGN"], p, i, T0),
+        ),
+        (
+            "INSERT INTO modeling_governance (project_id, namespace_policy, modules,"
+            " import_relations, updated_at)"
+            " VALUES (?, '{}', '[]', '[]', ?)",
+            (p, T0),
+        ),
+        (
+            "INSERT INTO run_feedback (id, run_id, submitted_by, rating, created_at)"
+            " VALUES (?, ?, ?, 'helpful', ?)",
+            (ids["FEED"], ids["RUN"], i, T0),
+        ),
+        (
+            "INSERT INTO adjudications (id, project_id, run_id, proposal_id, item,"
+            " decision, rationale, decided_by,"
+            " decided_at) VALUES (?, ?, ?, ?, '{}', 'accept_generator', 'r', ?, ?)",
+            (ids["ADJU"], p, ids["RUN"], ids["PROP"], i, T0),
+        ),
+        (
+            "INSERT INTO usage (run_id, step_seq, attempt, currency, missing_usage,"
+            " recorded_at)"
+            " VALUES (?, 1, 1, 'CNY', 0, ?)",
+            (ids["RUN"], T0),
+        ),
+        (
+            "INSERT INTO budgets (project_id, period, limit_amount, currency,"
+            " updated_by, updated_at)"
+            " VALUES (?, '2026-11', '12.50', 'CNY', ?, ?)",
+            (p, i, T0),
+        ),
+        (
+            "INSERT INTO delegation_grants (project_id, action_class, initiator_id,"
+            " per_run_cap, granted_by, granted_at)"
+            " VALUES (?, 'export_delivery', ?, 5, ?, ?)",
+            (p, i, i, T0),
+        ),
+        (
+            "INSERT INTO export_bundles (id, project_id, snapshot_id, kind, format,"
+            " files, manifest_ref,"
+            " created_by_run_id, created_at) VALUES (?, ?, ?, 'owl', 'turtle', '[]',"
+            " 'm', ?, ?)",
+            (ids["EXBU"], p, s, ids["RUN"], T0),
+        ),
+        (
+            "INSERT INTO published_versions (id, project_id, version_label,"
+            " proposal_id, snapshot_id, published_by,"
+            " manifest_ref, audit_chain_head, created_at) VALUES (?, ?, '1.1', ?, ?,"
+            " ?, 'm', 'h', ?)",
+            (ids["PUBV"], p, ids["PROP"], s, i, T0),
+        ),
+        (
+            "INSERT INTO audit_events (seq, project_id, actor_id, action, object_type,"
+            " object_id, outcome, detail,"
+            " prev_hash, entry_hash, created_at) VALUES (1, ?, ?, 'project.create',"
+            " 'project', ?, 'allowed', '{}', '',"
+            " ?, ?)",
+            (p, i, p, "e" * 64, T0),
+        ),
+    ]
+    with immediate(conn):
+        for sql, params in rows:
+            conn.execute(sql, params)
+    return ids
+
+
+def test_a_minimal_fixture_satisfies_every_foreign_key(
+    migrated: sqlite3.Connection,
+) -> None:
+    _minimal(migrated)
+    assert migrated.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_json_enum_and_boolean_columns_reject_bad_values(
+    migrated: sqlite3.Connection,
+) -> None:
+    i = _ulid("A")
+    with immediate(migrated):
+        migrated.execute(
+            "INSERT INTO identities (id, display_name, api_key_hash, roles) VALUES (?,"
+            " 'n', ?, ?)",
+            (i, "h" * 64, '["modeler"]'),
+        )
+    bad = [
+        (
+            "INSERT INTO projects (id, name, base_uri, default_thresholds, created_by,"
+            " created_at, updated_at)"
+            " VALUES (?, 'p', 'https://example.org/x/', 'not json', ?, ?, ?)",
+            (_ulid("B"), i, T0, T0),
+        ),
+        (
+            "INSERT INTO projects (id, name, base_uri, default_thresholds, created_by,"
+            " created_at, updated_at)"
+            " VALUES (?, 'p', 'https://example.org/x/', '{}', ?, ?, ?)",
+            ("01C", i, T0, T0),
+        ),  # bad ULID length
+        (
+            "INSERT INTO projects (id, name, base_uri, default_thresholds,"
+            " pipeline_stage, created_by, created_at, updated_at)"
+            " VALUES (?, 'p', 'https://example.org/x/', '{}', 10, ?, ?, ?)",
+            (_ulid("D", 1), i, T0, T0),
+        ),
+        (
+            "INSERT INTO projects (id, name, base_uri, default_thresholds, archived,"
+            " created_by, created_at, updated_at)"
+            " VALUES (?, 'p', 'https://example.org/x/', '{}', 2, ?, ?, ?)",
+            (_ulid("E", 1), i, T0, T0),
+        ),
+        (
+            "INSERT INTO sources (id, project_id, kind, allowed_root, location,"
+            " status, created_at)"
+            " VALUES (?, ?, 'spreadsheet', 'uploads', 'a', 'available', ?)",
+            (_ulid("F"), _ulid("A"), T0),
+        ),
+        (
+            "INSERT INTO projects (id, name, base_uri, default_thresholds, created_by,"
+            " created_at, updated_at)"
+            " VALUES (?, 'p', 'https://example.org/x#', '{}', ?, ?, ?)",
+            (_ulid("G"), i, T0, T0),
+        ),
+        (
+            "INSERT INTO projects (id, name, base_uri, default_thresholds, created_by,"
+            " created_at, updated_at)"
+            " VALUES (?, 'p', 'ftp://example.org/x/', '{}', ?, ?, ?)",
+            (_ulid("H"), i, T0, T0),
+        ),
+    ]
+    for sql, params in bad:
+        with pytest.raises(sqlite3.IntegrityError):
+            with immediate(migrated):
+                migrated.execute(sql, params)
+        assert migrated.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+
+
+def _second_proposal(conn: sqlite3.Connection, ids: dict[str, str]) -> str:
+    other = _ulid("9", 9)
+    with immediate(conn):
+        conn.execute(
+            "INSERT INTO proposals (id, project_id, title, kind, required_role, what,"
+            " impact, basis,"
+            " target_snapshot_id, diff_id, quality_report_id, risk_level,"
+            " required_approvals, state, author_id,"
+            " created_at, updated_at) VALUES (?, ?, 't2', 'change_set', 'publisher',"
+            " 'w', '{}', '{}', ?, ?, ?,"
+            " 'L2', 1, 'proposed', ?, ?, ?)",
+            (
+                other,
+                ids["PROJ"],
+                ids["SNAP"],
+                ids["DIFF"],
+                ids["QUAL"],
+                ids["IDENT"],
+                T0,
+                T0,
+            ),
+        )
+    return other
+
+
+@pytest.mark.parametrize(
+    "rule, sql",
+    [
+        (
+            "snapshots(project, content_hash)",
+            "INSERT INTO snapshots (id, project_id, content_hash, origin,"
+            " kernel_version, adapter_version, params,"
+            " source_fingerprints, term_map_hash, created_at) VALUES ('{n}', {PROJ},"
+            " '{HEX}', 'edited', 'k', 'a',"
+            " '{}', '[]', 't', '{t}')",
+        ),
+        (
+            "run_steps(run, seq)",
+            "INSERT INTO run_steps (id, run_id, seq, title, status) VALUES ('{n}',"
+            " {RUN}, 1, 'dup', 'completed')",
+        ),
+        (
+            "published_versions(proposal)",
+            "INSERT INTO published_versions (id, project_id, version_label,"
+            " proposal_id, snapshot_id, published_by,"
+            " manifest_ref, audit_chain_head, created_at) VALUES ('{n}', {PROJ},"
+            " '1.2', {PROP}, {SNAP}, {IDENT},"
+            " 'm', 'h', '{t}')",
+        ),
+        (
+            "published_versions(project, version_label)",
+            "INSERT INTO published_versions (id, project_id, version_label,"
+            " proposal_id, snapshot_id, published_by,"
+            " manifest_ref, audit_chain_head, created_at) VALUES ('{n}', {PROJ},"
+            " '1.1', {OTHER}, {SNAP}, {IDENT},"
+            " 'm', 'h', '{t}')",
+        ),
+        (
+            "execution_grants(one live per proposal and evidence version)",
+            "INSERT INTO execution_grants (id, proposal_id, evidence_version,"
+            " executed_as, granted_by, created_at)"
+            " VALUES ('{n}', {PROP}, 1, {IDENT}, {IDENT}, '{t}')",
+        ),
+        (
+            "execution_grants(one used per proposal)",
+            "INSERT INTO execution_grants (id, proposal_id, evidence_version,"
+            " executed_as, granted_by, created_at, used_at)"
+            " VALUES ('{n}', {PROP}, 2, {IDENT}, {IDENT}, '{t}', '{t}')",
+        ),
+        (
+            "usage primary key",
+            "INSERT INTO usage (run_id, step_seq, attempt, currency, recorded_at)"
+            " VALUES ({RUN}, 1, 1, 'EUR', '{t}')",
+        ),
+        (
+            "budgets primary key",
+            "INSERT INTO budgets (project_id, period, limit_amount, currency,"
+            " updated_by, updated_at)"
+            " VALUES ({PROJ}, '2026-11', NULL, 'CNY', {IDENT}, '{t}')",
+        ),
+        (
+            "delegation_grants primary key",
+            "INSERT INTO delegation_grants (project_id, action_class, initiator_id,"
+            " per_run_cap, granted_by,"
+            " granted_at) VALUES ({PROJ}, 'export_delivery', {IDENT}, 9, {IDENT},"
+            " '{t}')",
+        ),
+        (
+            "evidence_versions primary key",
+            "INSERT INTO evidence_versions (proposal_id, version, target_snapshot_id,"
+            " diff_id, quality_report_id,"
+            " created_at) VALUES ({PROP}, 1, {SNAP}, {DIFF}, {QUAL}, '{t}')",
+        ),
+        (
+            "modeling_governance primary key",
+            "INSERT INTO modeling_governance (project_id, namespace_policy, modules,"
+            " import_relations, updated_at)"
+            " VALUES ({PROJ}, '{}', '[]', '[]', '{t}')",
+        ),
+        (
+            "threads(one per run)",
+            "INSERT INTO threads (id, project_id, scope, run_id, created_by,"
+            " created_at)"
+            " VALUES ('{n}', {PROJ}, 'run', {RUN}, {IDENT}, '{t}')",
+        ),
+        (
+            "threads(one per page)",
+            "INSERT INTO threads (id, project_id, scope, page_key, created_by,"
+            " created_at)"
+            " VALUES ('{n}', {PROJ}, 'page', 'classes', {IDENT}, '{t}'),"
+            " ('01YYYYYYYYYYYYYYYYYYYYYYYY', {PROJ}, 'page', 'classes',"
+            " {IDENT}, '{t}')",
+        ),
+        (
+            "threads(one active input per thread)",
+            "INSERT INTO threads (id, project_id, scope, page_key, created_by,"
+            " active_input_id, created_at)"
+            " VALUES ('{n}', {PROJ}, 'page', 'other', {IDENT},"
+            " '01MMMMMMMMMMMMMMMMMMMMMM01', '{t}'),"
+            " ('01YYYYYYYYYYYYYYYYYYYYYYYY', {PROJ}, 'page', 'third', {IDENT},"
+            " '01MMMMMMMMMMMMMMMMMMMMMM01', '{t}')",
+        ),
+        (
+            "messages(thread, seq)",
+            "INSERT INTO messages (id, thread_id, seq, role, kind, content,"
+            " through_event_seq, created_at)"
+            " VALUES ('{n}', {THRD}, 1, 'assistant', 'answer', 'x', 0, '{t}')",
+        ),
+        (
+            "view_states(project, view_key)",
+            "INSERT INTO view_states (id, project_id, view_key, state, updated_at)"
+            " VALUES ('{n}', {PROJ}, 'classes', '{}', '{t}')",
+        ),
+        (
+            "audit_events(entry_hash)",
+            "INSERT INTO audit_events (seq, action, object_type, object_id, outcome,"
+            " detail, prev_hash, entry_hash,"
+            " created_at) VALUES (2, 'a', 't', 'o', 'allowed', '{}', 'x', '{ENTRY}',"
+            " '{t}')",
+        ),
+        (
+            "term_maps(identifier unique per kind)",
+            "INSERT INTO term_maps (project_id, kind, source_name, identifier, label,"
+            " suggested_by, origin, updated_at)"
+            " VALUES ({PROJ}, 'class', 'another', 'Customer', 'x', 'rule', 'auto',"
+            " '{t}')",
+        ),
+        (
+            "term_maps(relation and field never collide)",
+            "INSERT INTO term_maps (project_id, kind, source_name, identifier, label,"
+            " suggested_by, origin, updated_at)"
+            " VALUES ({PROJ}, 'field', 'f1', 'hasOrder', 'x', 'rule', 'auto', '{t}'),"
+            " ({PROJ}, 'relation', 'r1', 'hasOrder', 'x', 'rule', 'auto', '{t}')",
+        ),
+        (
+            "term_maps primary key (project, kind, source_name)",
+            "INSERT INTO term_maps (project_id, kind, source_name, identifier, label,"
+            " suggested_by, origin, updated_at)"
+            " VALUES ({PROJ}, 'class', '客户', 'Other', 'x', 'rule', 'auto', '{t}')",
+        ),
+        (
+            "event_log primary key (project, seq)",
+            "INSERT INTO event_log (project_id, seq, event_type, payload, created_at)"
+            " VALUES ({PROJ}, 1, 'a', '{}', '{t}'), ({PROJ}, 1, 'b', '{}', '{t}')",
+        ),
+    ],
+)
+def test_each_uniqueness_rule_rejects_its_duplicate(
+    migrated: sqlite3.Connection, rule: str, sql: str
+) -> None:
+    ids = _minimal(migrated)
+    if "{OTHER}" in sql:
+        ids["OTHER"] = _second_proposal(migrated, ids)
+    if rule == "execution_grants(one used per proposal)":
+        with immediate(migrated):  # the fixture's grant is used first
+            migrated.execute(
+                "UPDATE execution_grants SET used_at = ? WHERE proposal_id = ?",
+                (T0, ids["PROP"]),
+            )
+    ids["n"] = _ulid("Z", 7)
+    ids["HEX"] = "a" * 64
+    ids["ENTRY"] = migrated.execute("SELECT entry_hash FROM audit_events").fetchone()[0]
+    ids["t"] = T0
+    statement = re.sub(
+        r"'\?'", "?", re.sub(r"\{(\w+)\}", "?", sql)
+    )  # quoted '?' is not a parameter
+    params = [ids[name] for name in re.findall(r"\{(\w+)\}", sql)]
+    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint failed"):
+        with immediate(migrated):
+            migrated.execute(statement, params)
+    assert migrated.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_append_only_tables_refuse_update_and_delete(
+    migrated: sqlite3.Connection,
+) -> None:
+    _minimal(migrated)
+    for table in APPEND_ONLY:
+        for sql in (f"UPDATE {table} SET rowid = rowid", f"DELETE FROM {table}"):
+            with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+                with immediate(migrated):
+                    migrated.execute(sql)
+    assert migrated.execute("PRAGMA foreign_key_check").fetchall() == []

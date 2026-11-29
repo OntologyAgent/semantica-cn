@@ -123,7 +123,12 @@ def wait_for_line(
 ) -> str:
     """Return the first stdout line containing ``needle``; fail loudly otherwise.
 
-    stderr is drained concurrently so a chatty child cannot block on a full pipe.
+    stderr is drained concurrently so a chatty child cannot block on a full pipe;
+    a child that exits before printing the needle fails immediately.
+
+    Raises:
+        AssertionError: If the child exited or ``timeout`` elapsed first; the
+            child is killed and its stderr is included.
     """
     import threading
 
@@ -141,20 +146,24 @@ def wait_for_line(
 
     def drain_stderr() -> None:
         assert proc.stderr is not None
+        read1 = getattr(proc.stderr, "read1", proc.stderr.read)
         while not stop.is_set():
-            chunk = proc.stderr.read(4096)
+            chunk = read1(4096)
             if not chunk:
                 return
             errors.append(chunk)
 
-    threading.Thread(target=read_stdout, daemon=True).start()
-    threading.Thread(target=drain_stderr, daemon=True).start()
+    stdout_thread = threading.Thread(target=read_stdout, daemon=True)
+    stderr_thread = threading.Thread(target=drain_stderr, daemon=True)
+    stdout_thread.start()
+    stderr_thread.start()
     deadline = time.monotonic() + timeout
-    while not found and time.monotonic() < deadline:
+    while not found and stdout_thread.is_alive() and time.monotonic() < deadline:
         time.sleep(0.02)
     stop.set()
     if not found:
         proc.kill()
+        stderr_thread.join(1.0)
         raise AssertionError(
             f"child never printed {needle!r}; stderr:\n{''.join(errors)[-2000:]}"
         )

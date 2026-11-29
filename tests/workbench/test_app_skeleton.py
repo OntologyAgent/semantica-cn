@@ -14,11 +14,18 @@ from types import ModuleType
 from typing import cast
 
 import pytest
-from fastapi import Depends, FastAPI
-from fastapi.testclient import TestClient
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 pytest.importorskip("fastapi")
+
+from fastapi import Depends, FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from starlette.types import (  # noqa: E402
+    ASGIApp,
+    Message,
+    Receive,
+    Scope,
+    Send,
+)
 
 from semantica.workbench.app import (  # noqa: E402
     CONTENT_SECURITY_POLICY,
@@ -106,10 +113,16 @@ def test_health_works_without_frontend_and_without_later_packages(
     ), "WP03 is not delivered yet: fail closed, do not pretend"
     assert body["frontend_present"] is False
     assert body["decision_model"] is False, "the test settings point at a closed port"
-    health = client.get("/api/health")
+    same_origin = {
+        "Origin": "http://127.0.0.1:8765"
+    }  # CORS headers appear only with Origin
+    health = client.get("/api/health", headers=same_origin)
     assert health.headers["content-type"] == "application/json; charset=utf-8"
     assert "access-control-allow-origin" not in health.headers
-    assert "access-control-allow-origin" not in client.get("/").headers
+    assert (
+        "access-control-allow-origin"
+        not in client.get("/", headers=same_origin).headers
+    )
 
 
 def test_pages_answer_503_with_build_instructions_in_api_only_mode(
@@ -174,6 +187,23 @@ def test_frontend_mode_serves_pages_and_keeps_api_routes(
         assert (
             client.get("/api/nope").status_code == 404
         ), "no SPA fall-through for /api"
+        # Traversal through the page fallback (not the /assets mount): the containment
+        # check in spa_fallback is what keeps these from reading outside static/.
+        (tmp_path / "outside.txt").write_text("OUTSIDE-SECRET", encoding="utf-8")
+        (frontend / "link.txt").symlink_to(tmp_path / "outside.txt")
+        (frontend / "dir").mkdir()
+        (frontend / "dir" / "link.txt").symlink_to(tmp_path / "outside.txt")
+        shell = index.text
+        for payload in (
+            "/..%2foutside.txt",
+            "/%2e%2e/outside.txt",
+            "/....//outside.txt",
+            "/link.txt",
+            "/dir/link.txt",
+        ):
+            served = client.get(payload)
+            assert served.status_code == 200 and served.text == shell, payload
+            assert "OUTSIDE-SECRET" not in served.text, payload
         for bad in (
             "/%00",
             "/nested%00/x.txt",

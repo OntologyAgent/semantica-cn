@@ -10,13 +10,16 @@ import time
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 import pytest
-from click.testing import CliRunner
-from fastapi import FastAPI
 
+if TYPE_CHECKING:  # pragma: no cover
+    from fastapi import FastAPI
+from click.testing import CliRunner
+
+from semantica.workbench import settings as settings_module
 from semantica.workbench.cli import main
 from semantica.workbench.settings import (
     DEFAULT_PORT,
@@ -193,6 +196,7 @@ def test_workspace_root_env_var_is_honoured_by_the_entry_point(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Regression (review cycle 1): a None CLI flag used to hide the env var."""
+    pytest.importorskip("fastapi")
     from semantica.workbench import cli
 
     events: list[tuple[Settings, dict[str, object]]] = []
@@ -256,6 +260,7 @@ def _run_main(
         The click result (stdout/stderr captured) and what the stubs recorded:
         uvicorn.run's keyword arguments plus any ``{"opened": url}``.
     """
+    pytest.importorskip("fastapi")
     from semantica.workbench import cli
 
     seen: list[dict] = []
@@ -277,6 +282,7 @@ def _opened(seen: list[dict]) -> bool:
 def test_api_only_mode_reports_how_to_build_and_opens_no_browser(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    pytest.importorskip("fastapi")  # before touching semantica.workbench.app
     from semantica.workbench import cli
 
     monkeypatch.setattr(
@@ -293,6 +299,7 @@ def test_api_only_mode_reports_how_to_build_and_opens_no_browser(
 def test_browser_opens_only_with_pages_and_without_no_browser(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    pytest.importorskip("fastapi")  # before touching semantica.workbench.app
     monkeypatch.setattr(
         "semantica.workbench.app.frontend_available", lambda *a, **k: True
     )
@@ -300,3 +307,32 @@ def test_browser_opens_only_with_pages_and_without_no_browser(
     assert _opened(seen) and seen[0] == {"opened": "http://127.0.0.1:8765"}
     _, seen = _run_main(monkeypatch, tmp_path, "--no-browser")
     assert not _opened(seen)
+
+
+def test_settings_survive_deepcopy_and_pickle(tmp_path: Path) -> None:
+    """Later work packages pass settings to child processes (N5)."""
+    import copy
+    import dataclasses
+    import pickle
+
+    (tmp_path / "workspace.yaml").write_text(
+        "pricing:\n  demo-model:\n    input: '1.5'\n    output: '2'\n"
+        "chat_model:\n  provider: demo\n  model: demo-1\n",
+        encoding="utf-8",
+    )
+    settings = load_settings({}, overrides={"root": tmp_path})
+    for clone in (copy.deepcopy(settings), pickle.loads(pickle.dumps(settings))):
+        assert clone == settings
+        assert dict(clone.pricing["demo-model"]) == {
+            "input": Decimal("1.5"),
+            "output": Decimal(2),
+        }
+        assert dict(clone.chat_model) == {"provider": "demo", "model": "demo-1"}
+    assert dataclasses.asdict(settings)["root"] == tmp_path
+
+
+@pytest.mark.parametrize("blank", ["   ", "\t", " \n "])
+def test_blank_workspace_root_env_falls_back_to_the_default(blank: str) -> None:
+    """A whitespace-only SEMANTICA_WORKBENCH_ROOT must fall back, not go relative."""
+    settings = load_settings({"SEMANTICA_WORKBENCH_ROOT": blank})
+    assert settings.root == settings_module.DEFAULT_ROOT.expanduser()

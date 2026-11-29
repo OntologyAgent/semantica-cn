@@ -39,3 +39,6 @@
 - Things not to break：上游既有文件只允许改 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（I-7，允许清单另含两份 `.kittify` 文件）；对 `semantica.*` 内部模块的导入只在 `semantica/workbench/kernel/`（I-8）；风险级别只来自策略文件、模型不能降级（I-5）；审批类端点不经模型；被批准动作只从唯一的执行函数调用（FR-118）；`examples/fibo-lei/records/` 是真实企业记录，不得用作测试或示例数据（C-004）。
 
 ## Deviations (append-only)
+- 2026-11-29 — WP01 — `uv.lock` 的差异不只是新增 `workbench` 组（那部分只有 10 行纯新增）：基线上的锁文件相对 `pyproject.toml` 本来就已过期（未改动前 `uv lock --check` 即失败），按 CI 钉死的 uv 0.13.7 重新生成时连带补上了其它依赖组早已声明的包与新的标记格式 — 理由：CI 的锁文件检查要求整体最新；`workbench` 组本身没有引入任何新的第三方包。
+- 2026-11-29 — WP01 — 归属清单之外的改动：删除 `kitty-ops/01M8K8PGS19YS38DY1YM7HDVQA.jsonl`（规划阶段由工具误提交的运行日志） — 理由：上游零改动守卫在真实树上立刻报出它；仓库此前也清理过同类文件（cfbc5ceb）。
+- 2026-11-29 — WP01 — 给后续工作包的接线约定（app.py 不再随工作包改动）：WP02 提供 `db.connection.open_workspace(settings)` 与 `close_workspace(settings)`；WP03 提供 `auth.bootstrap(settings)`、`auth.is_configured(settings) -> bool` 与 FastAPI 依赖 `auth.current_identity()` — 理由：接线点按名字惰性解析，模块未交付时安全跳过（身份则 fail-closed 返回 503）。

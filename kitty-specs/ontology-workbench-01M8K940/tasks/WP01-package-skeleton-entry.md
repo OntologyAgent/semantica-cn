@@ -27,7 +27,7 @@ history:
 - at: '2026-11-29T13:20:12Z'
   actor: system
   action: Prompt generated via /spec-kitty.tasks
-agent_profile: python-pedro
+agent_profile: reviewer-renata
 authoritative_surface: semantica/workbench/
 create_intent:
 - semantica/workbench/__init__.py
@@ -70,7 +70,7 @@ owned_files:
 - tests/workbench/guard/test_upstream_untouched.py
 - tests/workbench/guard/test_layering.py
 priority: P0
-role: implementer
+role: reviewer
 tags:
 - M0
 - backend-only
@@ -282,6 +282,9 @@ semantica-workbench --port 8765 --no-browser &   # 手动冒烟：curl -s localh
 5. Agent ID should identify who made the change (claude-sonnet-4-5, codex, zcode, etc.)
 
 - 2026-11-29T13:20:12Z – system – Prompt created.
+- 2026-11-29T15:32:00Z – zcode – Started implementation in the lane-a worktree (profile python-pedro loaded; tests written before code for every subtask).
+- 2026-11-29T15:58:00Z – zcode – T001–T005 implemented; 52 tests green. Both guards proven on the real tree: a kernel import appended to app.py turned the layering guard red (reverted → green); the upstream-untouched guard caught a stray tool log (kitty-ops/…) which was removed in 65863389.
+- 2026-11-29T16:14:00Z – zcode – Quality gate: ruff diff-scoped check: 0 issues, exit 0; black/isort/flake8 clean; mypy clean (15 files); pytest tests/workbench: 52 passed; smoke on the real server (API-only 503 with build hint, Host/Origin spoof → 403, CSP present); clean venv install of [workbench] + `semantica-workbench --help` OK; `uv lock --check` passes with the CI-pinned uv 0.13.7; requirements-ci.txt freshness unchanged. Supply-chain check for the new extra: fastapi/starlette/uvicorn are already in the repo's dependency set and lock (PyPI only, no lifecycle scripts, versions unchanged). Deviations recorded in reasons-canvas.md. Implementation complete, ready for review.
 
 ---
 

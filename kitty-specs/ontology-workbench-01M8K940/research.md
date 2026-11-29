@@ -135,7 +135,7 @@
 
 | 资产 | 内容 | 工作台用途 |
 |------|------|-----------|
-| `examples/fibo-lei/` | `fibo-slice.ttl`（9 个类）、`run.py`、`records/` 5 份 LEI Turtle | 导入 → 形状生成 → 校验的 PASS/FAIL 示例；离线可跑 |
+| `examples/fibo-lei/` | `fibo-slice.ttl`（9 个类）、`run.py`、`records/` 5 份 LEI Turtle | **只用 `fibo-slice.ttl`**（导入夹具）。`records/` 是真实 LEI 记录，含真实企业法定名称与编码——拆分工作包时核实，与 C-004 冲突，**不得作为测试输入、示例或演示数据**；PASS/FAIL 示例一律用虚构夹具 |
 | `examples/epcis/` | `events.json`（8 个事件）、`events_missing_parent.json`（反例） | 缺父级的反例 |
 | `ontology_models/FIBO/master_2026Q3/` | 1,641 个文件、约 146 MB | 对齐目标；**必须按模块懒加载** |
 | `ontology_models/OMG Commons/20250801/` | 23 个模块（ttl/rdf/svg/png） | 上层本体与组织/角色 |

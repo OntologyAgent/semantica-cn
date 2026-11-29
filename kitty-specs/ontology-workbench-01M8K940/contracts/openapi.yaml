@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Semantica-cn 本体建模工作台 API
-  version: 0.4.0-draft
+  version: 0.5.0-draft
   description: >-
     草案契约（经三轮对抗性挑战与按 ai-admin-ui 任务台模型的人在环上返工）
     身份只由 X-API-Key 确定；风险级别由服务端按策略文件判定；审批类端点不经模型。
@@ -253,6 +253,16 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TermMap" }
+    delete:
+      tags: [terms]
+      summary: 撤销一条人工命名（回到自动条目；用于撤销采纳的建议），L1
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [class, relation, field] } }
+        - { name: source_name, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: 已撤销 }
+        "404": { $ref: "#/components/responses/NotFound" }
   /projects/{project_id}/runs:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -278,13 +288,44 @@ paths:
       - { name: run_id, in: path, required: true, schema: { type: string } }
     get:
       tags: [runs]
-      summary: 运行详情
+      summary: 运行快照（运行、步骤、工具调用、线程消息与其水位，全部带同一个 as_of_seq）
       responses:
         "200":
           description: OK
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Run" }
+              schema: { $ref: "#/components/schemas/RunSnapshot" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /runs/{run_id}/tool-calls:
+    parameters:
+      - { name: run_id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [runs]
+      summary: 工具调用留痕（参数已脱敏，只含标识符）
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+  /runs/{run_id}/feedback:
+    parameters:
+      - { name: run_id, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [runs]
+      summary: 对一次运行留下反馈（只增不改；不改变任何运行结论）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rating]
+              properties:
+                rating: { type: string, enum: [helpful, not_helpful] }
+                comment: { type: string, maxLength: 2000 }
+      responses:
+        "201": { description: 已记录 }
   /runs/{run_id}/start:
     post:
       tags: [runs]
@@ -486,20 +527,22 @@ paths:
   /runs/{run_id}/replay:
     get:
       tags: [runs]
-      summary: 导出该运行的事件流作为回放夹具
+      summary: 导出该运行的回放夹具
+      description: 完整事件流、录到的协议消息、按事件编号对齐的查看者快照、事件结构哈希与录制清单；与 tests/workbench/replays 下的夹具同构。见 rest-api.md 与 sse-events.md。
       parameters:
         - { name: run_id, in: path, required: true, schema: { type: string } }
       responses:
         "200":
-          description: 事件流 JSON
+          description: 回放夹具
           content:
             application/json:
-              schema: { type: array, items: { type: object } }
+              schema: { $ref: "#/components/schemas/ReplayFixture" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /runs/{run_id}/events:
     get:
       tags: [runs]
       summary: 运行事件流（SSE）
-      description: 事件自足：从 run.started 起折叠整条事件流即可重建运行视图；支持 Last-Event-ID 续传；见 sse-events.md。
+      description: 视图 = 快照（带 as_of_seq）+ 之后的事件，经同一个折叠函数产出；支持 Last-Event-ID 续传与按流判断缺口的显式重同步；见 sse-events.md。
       parameters:
         - { name: run_id, in: path, required: true, schema: { type: string } }
         - { name: last_event_id, in: query, schema: { type: integer, minimum: 0 } }
@@ -597,16 +640,17 @@ paths:
           application/json:
             schema:
               type: object
-              required: [ops]
+              required: [op]
+              description: 一次一个操作；各操作的字段见 rest-api.md「草稿编辑的操作」
               properties:
-                ops:
-                  type: array
-                  minItems: 1
-                  items:
-                    type: object
-                    required: [op]
-                    properties:
-                      op: { type: string, enum: [set_label, set_comment, set_parent, rename, exclude_property] }
+                op: { type: string, enum: [set_label, set_comment, set_parent, rename, exclude_field, merge_classes] }
+                identifier: { type: string }
+                label: { type: string }
+                comment: { type: string }
+                parent: { type: string }
+                new_name: { type: string }
+                sources: { type: array, items: { type: string } }
+                target: { type: string }
       responses:
         "200":
           description: OK
@@ -749,7 +793,7 @@ paths:
         守卫在写事务内求值。submit：modeler 且为作者。
         approve：reviewer 且非作者、持有 required_role、批准人互不相同并达到所需人数；运行在该步骤前暂停时，
         批准后运行引擎以该批准者身份执行该步骤一次并继续。edit：「改一下」，按新参数重新计划后回到等待。
-        reject：该步与后续步骤标为已跳过，运行停止。stop：停止等待。continue：从这里继续，重新校验依据并给出新的停止时刻。
+        reject：该步与后续步骤标为已跳过，运行停止。stop：停止等待。「从这里继续」只有 POST /runs/{id}/resume 一个入口，不在本路径的动作里。
         publish：从页面对已批准的变更集执行发布，与运行内执行走同一入口与同一套守卫。
         已认证身份被拒绝的请求在回滚后写审计。
       requestBody:
@@ -776,7 +820,7 @@ paths:
       - $ref: "#/components/parameters/ProjectId"
     post:
       tags: [exports]
-      summary: 导出交付（L2，需已批准且依据未变的提案）
+      summary: 导出交付包（受治理的交付：L2，需已批准且依据未变的提案；与运行内执行走同一执行入口；`bundle` 产出带清单的交付包与 Markdown 文档）
       requestBody:
         required: true
         content:
@@ -900,6 +944,35 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/RunAccepted" }
         "409": { $ref: "#/components/responses/Conflict" }
+  /projects/{project_id}/view-states/{view_key}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - { name: view_key, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [inpage]
+      summary: 某个视图的当前状态（筛选、排序、选中）及其最近一次由 AI 应用的记录
+      responses:
+        "200": { description: OK }
+    put:
+      tags: [inpage]
+      summary: 应用视图状态（L0；由 AI 应用时服务端先记下原状，`applied_by` 标为 AI）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: OK }
+  /projects/{project_id}/view-states/{view_key}/undo:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - { name: view_key, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [inpage]
+      summary: 撤销最近一次由 AI 应用的视图状态（恢复原状），L0
+      responses:
+        "200": { description: OK }
+        "409": { $ref: "#/components/responses/Conflict" }
   /projects/{project_id}/run-strip:
     get:
       tags: [inpage]
@@ -1022,6 +1095,276 @@ paths:
             application/json:
               schema: { type: object }
 
+  /projects/{project_id}/archive:
+    post:
+      tags: [projects]
+      summary: 归档项目（L1，可逆；归档后不再受理新运行）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200": { description: OK }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /projects/{project_id}/sources/upload:
+    post:
+      tags: [sources]
+      summary: 上传来源文件（multipart；生成不重复的文件名并限制大小；落在工作区 sources/ 下）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "201": { description: 已登记 }
+        "413": { description: 超过大小上限 }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+  /projects/{project_id}/sources/{source_id}/probe:
+    post:
+      tags: [sources]
+      summary: 重新探测（每次打开时重新校验路径与内容指纹；返回 changed_since_last_run）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - { name: source_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+        "410": { description: 来源已不可用（路径越界、非常规文件或已丢失） }
+  /projects/{project_id}/terms:
+    get:
+      tags: [terms]
+      summary: "术语映射列表（人工条目在前；每条带 origin: manual 或 auto）"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - { name: kind, in: query, schema: { type: string, enum: [class, relation, field] } }
+      responses:
+        "200": { description: OK }
+  /projects/{project_id}/term-suggestions:
+    get:
+      tags: [terms]
+      summary: 术语映射建议（决策模型给出带概率的建议；服务未接入时返回空列表）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200": { description: OK }
+  /projects/{project_id}/draft/classes:
+    get:
+      tags: [draft]
+      summary: 草稿里的类（分页，供大词表懒加载）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - { name: q, in: query, schema: { type: string } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200": { description: OK }
+  /projects/{project_id}/draft/properties:
+    get:
+      tags: [draft]
+      summary: 草稿里的属性（分页，供大词表懒加载）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - { name: q, in: query, schema: { type: string } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        "200": { description: OK }
+  /projects/{project_id}/quality-reports/{report_id}:
+    get:
+      tags: [quality]
+      summary: 质量报告（断言明细与所用阈值；绑定快照哈希）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - { name: report_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /projects/{project_id}/ingest:
+    post:
+      tags: [ingest]
+      summary: 导入本体文件（来源标识符；Turtle、OWL、XML、JSON-LD）→ 保留原标识符、导入声明与注释的草稿，并产出导入对账
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "202": { description: 已受理（一次运行） }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /projects/{project_id}/shacl/validate:
+    post:
+      tags: [shacl]
+      summary: 用项目的形状校验一份数据集（只接受来源标识符）；校验引擎缺失时返回 503
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "202": { description: 已受理（一次运行） }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /projects/{project_id}/shacl/results/{result_id}:
+    get:
+      tags: [shacl]
+      summary: 校验结果（违反的形状、焦点节点、路径；可带分诊概率）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - { name: result_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /projects/{project_id}/capabilities:
+    get:
+      tags: [capabilities]
+      summary: 能力题列表（含针对哪个快照的结论）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [capabilities]
+      summary: 登记业务问题（L1）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "201": { description: 已登记 }
+  /capabilities/{capability_id}/check:
+    post:
+      tags: [capabilities]
+      summary: 对当前草稿核对该问题能否回答
+      parameters:
+        - { name: capability_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+  /projects/{project_id}/published-versions:
+    get:
+      tags: [versions]
+      summary: 已发布版本列表
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200": { description: OK }
+  /projects/{project_id}/grow:
+    post:
+      tags: [versions]
+      summary: 生长分析：以新来源对当前本体找出未覆盖的类型与字段，给出建议（不改动本体）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "202": { description: 已受理（一次运行） }
+  /projects/{project_id}/duplicates:
+    get:
+      tags: [versions]
+      summary: 疑似重复的类或属性候选（确定性规则筛出；带决策模型给出的概率）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200": { description: OK }
+  /projects/{project_id}/migrations:
+    post:
+      tags: [versions]
+      summary: 把旧版本的本体迁移到新版本的结构（产生新草稿快照，走草稿编辑入口）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "202": { description: 已受理（一次运行） }
+  /projects/{project_id}/modeling/governance:
+    get:
+      tags: [governance]
+      summary: 命名空间、命名规范、模块划分与导入关系
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200": { description: OK }
+    put:
+      tags: [governance]
+      summary: 修改（L1，写审计）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200": { description: OK }
+  /projects/{project_id}/requirements:
+    get:
+      tags: [governance]
+      summary: 建模需求列表（含关联的能力题）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [governance]
+      summary: 登记需求（L1）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "201": { description: 已登记 }
+  /projects/{project_id}/alignments:
+    get:
+      tags: [governance]
+      summary: 对齐关系（可按外部标签检索）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [governance]
+      summary: 登记对齐（L1）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "201": { description: 已登记 }
+  /delivery-bundles/{bundle_id}:
+    get:
+      tags: [delivery]
+      summary: 交付包与清单（文件哈希、来源快照、质量报告、审批记录、工具版本）
+      parameters:
+        - { name: bundle_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /projects/{project_id}/templates:
+    get:
+      tags: [templates]
+      summary: 任务模板列表（每个模板带预填的计划）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200": { description: OK }
+  /projects/{project_id}/runs/from-template:
+    post:
+      tags: [templates]
+      summary: 从模板发起运行（计划来源记为 template）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "202": { description: 已受理 }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /projects/{project_id}/findings:
+    get:
+      tags: [inpage]
+      summary: AI 发现（有发现时一句话加计数与依据链接）
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200": { description: OK }
+  /projects/{project_id}/text-generation:
+    post:
+      tags: [generation]
+      summary: 文本驱动生成（需对话模型；来源为文本来源标识符）→ 生成者与审计者交叉复核，分歧走 adjudicate 提案
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "202": { description: 已受理 }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /adjudications/{adjudication_id}:
+    get:
+      tags: [generation]
+      summary: 终裁记录（只增不改）
+      parameters:
+        - { name: adjudication_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /projects/{project_id}/published-versions/{version_id}/explorer-link:
+    post:
+      tags: [delivery]
+      summary: 「在 Explorer 中查看」：把该版本转成 ContextGraph JSON 并以匿名模式、仅回环地址启动 Explorer，返回其地址；非回环监听时 403
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - { name: version_id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: 已启动 }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /decisions/probe:
     post:
       tags: [meta]
@@ -1032,8 +1375,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [state, questions]
+              required: [purpose, state, questions]
               properties:
+                purpose: { type: string, enum: [term_mapping, growth, duplicate, input_routing, audit, triage] }
                 state: { type: object, additionalProperties: true }
                 questions: { type: object, additionalProperties: true }
                 think_mode: { type: string, enum: [never, auto, always], default: never }
@@ -1172,9 +1516,8 @@ components:
         capabilities:
           type: object
           properties:
-            shacl: { type: boolean }
-            triplet_store: { type: boolean }
-            llm: { type: boolean }
+            serialization: { type: boolean, description: 本体序列化（Turtle 与 SHACL 导出）可用 }
+            shacl: { type: boolean, description: SHACL 校验引擎可用 }
     Lifecycle:
       type: string
       description: 由提案与项目指针推导，不存储
@@ -1206,6 +1549,8 @@ components:
         description: { type: [string, "null"] }
         default_min_occurrences: { type: integer, minimum: 1 }
         default_thresholds: { type: object, additionalProperties: true }
+        base_uri: { type: string, pattern: "^https?://.+/$" }
+        version_label: { type: string }
     SourceKind:
       type: string
       enum: [dataset, entities_relationships, text, ontology, graph, blank]
@@ -1478,6 +1823,27 @@ components:
       type: string
       description: 由服务端按当前查看者计算后下发
       enum: [waiting, final_minutes, stale, revised, handled_by_other, timed_out, stopped, approved, rejected]
+    RunSnapshot:
+      type: object
+      required: [run, steps, tool_calls, messages, last_event_seq, as_of_seq]
+      properties:
+        run: { $ref: "#/components/schemas/Run" }
+        steps: { type: array, items: { $ref: "#/components/schemas/RunStep" } }
+        tool_calls: { type: array, items: { type: object } }
+        messages: { type: array, items: { $ref: "#/components/schemas/Message" } }
+        last_event_seq: { type: integer, description: 运行流在该快照时刻的水位 }
+        as_of_seq: { type: integer, description: 快照折叠到的事件编号；客户端丢弃编号不大于已应用编号的响应 }
+        proposal: { type: [object, "null"], description: 当前等待的提案（按查看者计算的卡面状态） }
+    ReplayFixture:
+      type: object
+      required: [run_id, events, a2ui_messages, viewer_snapshots, schema_hash, manifest]
+      properties:
+        run_id: { type: string }
+        events: { type: array, items: { type: object } }
+        a2ui_messages: { type: array, items: { type: object } }
+        viewer_snapshots: { type: array, items: { type: object } }
+        schema_hash: { type: string }
+        manifest: { type: object, additionalProperties: true }
     Proposal:
       type: object
       properties:
@@ -1522,6 +1888,14 @@ components:
         author: { type: object }
         decided_by: { type: [string, "null"] }
         assurance: { type: string, enum: [local] }
+        viewer:
+          type: object
+          description: 按当前密钥的身份计算（不存储）：能否处理这张卡以及原因
+          properties:
+            is_author: { type: boolean }
+            already_approved: { type: boolean, description: 两票提案里「我是否已投过批准」 }
+            can_decide: { type: boolean }
+            unavailable_reason: { type: [string, "null"] }
     ProposalCreate:
       type: object
       required: [title, target_snapshot_id]

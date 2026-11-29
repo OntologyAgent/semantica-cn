@@ -1,6 +1,6 @@
 # Contract: REST API
 
-**Mission**: ontology-workbench-01M8K940 | **Version**: 草案 4（按 `ai-admin-ui` 任务台模型返工） | 机器可读版本：[openapi.yaml](./openapi.yaml)
+**Mission**: ontology-workbench-01M8K940 | **Version**: 草案 5（草案 4 + 拆分工作包时补齐的端点、草稿操作字段名与运行快照形态） | 机器可读版本：[openapi.yaml](./openapi.yaml)
 
 ## 约定
 
@@ -33,7 +33,7 @@
 | 方法 | 路径 | 用途 | 级别 | 里程碑 |
 |------|------|------|------|--------|
 | GET | `/health`（无鉴权） | 存活与能力探测；是否已配置身份、是否有前端产物、本地决策模型是否可用（探测其 `/health`） | — | M0 |
-| POST | `/decisions/probe` | 调试与校准：对给定的状态与问题调用本地决策模型并返回概率（默认关闭长思考），结果留痕为一条判断记录 | L0 | M2 |
+| POST | `/decisions/probe` | 调试与校准：对给定的状态与问题调用本地决策模型并返回概率（默认关闭长思考），结果留痕为一条判断记录；请求必带 `purpose` | L0 | M2 |
 | GET | `/a2ui/catalog` | 产物卡片目录与基础目录的合并结果、目录哈希、两种语言的领域文案 | L0 | M0 |
 | GET | `/identity` | 当前密钥对应的身份、角色与保证级别标记 | L0 | M0 |
 | GET | `/policy/risk` | 当前风险策略及其哈希（策略是人工编辑的文件，没有修改它的接口） | L0 | M2 |
@@ -44,7 +44,39 @@
 
 ### 项目、来源、术语、快照与草稿、质量
 
-与上一版相同：项目 CRUD、来源登记与探测、术语映射、快照与草稿编辑、质量报告、差异、SHACL 校验、能力题、导入对账、序列化下载。要点不变：`base_uri` 须以 `http://` 或 `https://` 开头、以 `/` 结尾且不含 `#`；来源路径每次打开时重新校验；模型可调用的任何工具都不接受路径参数。
+端点（路径与形态以 [openapi.yaml](./openapi.yaml) 为准）：
+
+| 方法 | 路径 | 用途 | 级别 |
+|------|------|------|------|
+| GET / POST | `/projects` | 列表（分页）与新建；`base_uri` 须以 `http://` 或 `https://` 开头、以 `/` 结尾且不含 `#` | L1 |
+| GET / PATCH | `/projects/{id}` | 详情（两个指针与推导的生命周期）；修改名称、描述、基础 IRI、版本号（`version_label`）、频次门槛、默认阈值 | L1 |
+| POST | `/projects/{id}/archive` | 归档（可逆；归档后不再受理新运行，有在途运行时 409） | L1 |
+| GET / POST | `/projects/{id}/sources` | 来源列表（含内容指纹）与登记（路径解析后必须在允许根之内） | L1 |
+| POST | `/projects/{id}/sources/upload` | 上传（multipart；生成不重复的文件名、限制大小；落在工作区 `sources/` 下） | L1 |
+| POST | `/projects/{id}/sources/{source_id}/probe` | 重新探测：每次打开时重新校验路径与内容指纹，返回 `changed_since_last_run`；来源不可用返回 410 | L0 |
+| GET | `/projects/{id}/terms` | 术语映射列表（人工条目在前，每条带 `origin: human` 或 `auto`） | L0 |
+| PUT / DELETE | `/projects/{id}/terms/{kind}/{source_name}` | 人工命名（人工权威；采纳建议也走它）；撤销人工命名即回到自动条目 | L1 |
+| GET | `/projects/{id}/term-suggestions` | 决策模型给出的带概率的建议；服务未接入时返回空列表 | L0 |
+| GET | `/projects/{id}/draft`、`/draft/classes`、`/draft/properties` | 草稿整体；类与属性的分页列表（`q`、`offset`、`limit`，供大词表懒加载） | L0 |
+| PATCH | `/projects/{id}/draft` | 草稿编辑（操作与字段见下表）；每次修改经规范化与质量断言并产生新快照 | L1 |
+| GET / POST | `/projects/{id}/quality-reports`、`GET …/quality-reports/{report_id}` | 运行质量门与读取报告（断言明细、所用阈值、绑定的快照哈希） | L0 |
+| GET / POST | `/projects/{id}/snapshots`、`GET /snapshots/{id}/serialization` | 快照列表与序列化下载（`format`：`turtle`、`xml`、`pretty-xml`、`json-ld`、`n3`、`shacl-turtle`；M1 只验收 `turtle` 与 `shacl-turtle`；下载的依据是快照哈希） | L0 |
+| GET / POST | `/projects/{id}/diffs` | 任意两个快照之间的确定性差异 | L0 |
+| GET | `/runs/{id}`、`/runs/{id}/steps`、`/runs/{id}/tool-calls` | 运行**快照**（运行、步骤、工具调用、线程消息与水位，全部带同一个 `as_of_seq`）及其分项 | L0 |
+| POST | `/runs/{id}/feedback` | 对一次运行留下反馈（只增不改） | L0 |
+
+**草稿编辑的操作**（`PATCH /projects/{id}/draft`，请求体 `{op, …}`，一次一个操作）：
+
+| `op` | 字段 | 说明 |
+|------|------|------|
+| `set_label` | `identifier, label` | 改标签 |
+| `set_comment` | `identifier, comment` | 改注释 |
+| `set_parent` | `identifier, parent` | 指定父类；自指或不存在的类被拒并说明违反的断言 |
+| `rename` | `identifier, new_name` | 重命名（经同一套标识铸造，不得与既有标识重名） |
+| `exclude_field` | `identifier` | 排除一次性字段 |
+| `merge_classes` | `sources[], target` | 合并重复概念：把源的父类、属性与引用迁到目标并移除源 |
+
+要点不变：来源路径每次打开时重新校验；模型可调用的任何工具都不接受路径参数。
 
 ### 运行（任务）
 
@@ -78,9 +110,10 @@
 | 方法 | 路径 | 用途 | 级别 |
 |------|------|------|------|
 | POST | `/projects/{id}/delegate` | 「交给 AI…」`{selection, instruction, page_key}`：以选中对象为第 0 步凭据生成计划预览 → `202 {run_id, status: planning}` | L0/L1 |
-| POST | `/projects/{id}/ask` | 「问这份数据」`{page_key, view_context, text}`：带当前视图上下文的一问一答，回答带依据链接 | L0 |
+| POST | `/projects/{id}/ask` | 「问这份数据」`{page_key, view_context, text}`：带当前视图上下文的一问一答，回答带依据链接；回答可以附带一个**筛选建议**（结构化），客户端经 `PUT …/view-states/{view_key}` 应用并给出撤销入口——这就是「AI 应用的筛选」的唯一触发点 | L0 |
 | GET | `/projects/{id}/run-strip` | 运行条数据：正在跑的任务摘要、「需要你」计数（含计划预览、等待审批、已暂停、已转人工、可继续的已停止与失败）与徽标 | L0 |
-| GET | `/projects/{id}/queue` | 任务队列（需要你、正在跑、排队、已暂停、今天跑完的），每项带状态摘要、时刻与 `as_of_seq` | L0 |
+| GET | `/projects/{id}/queue` | 任务队列（需要你、正在跑、排队、已暂停、今天跑完的），每项带状态摘要、时刻与 `as_of_seq`；「已暂停」单列一组但计入「需要你」计数，计数就是徽标数 | L0 |
+| GET / PUT / POST | `/projects/{id}/view-states/{view_key}`、`…/undo` | 视图状态（筛选、排序、选中）：由 AI 应用时服务端先记下原状并把 `applied_by` 标为 AI；撤销恢复原状。筛选条件与 AI 标记同时写在地址里 | L0 |
 
 页内 AI 默认只读：任何要改动业务对象的请求都不直接执行，而是生成一个任务进入风险分级流程。
 
@@ -103,7 +136,27 @@
 
 ### 导出与交付、缺少前端产物时
 
-与上一版相同：受治理的交付包需要已批准且依据未变的提案（L2）；缺少前端产物时入口以仅接口模式启动并给出构建说明，页面路径返回 503。
+### 现成本体、演化、治理与收尾（M3、M4）
+
+路径与形态以 [openapi.yaml](./openapi.yaml) 为准；「一次运行」表示受理后返回 `202`，过程在任务台呈现。
+
+| 方法 | 路径 | 用途 | 级别 |
+|------|------|------|------|
+| POST | `/projects/{id}/ingest` | 导入本体文件（只接受来源标识符）→ 保留原标识符、导入声明与注释的草稿 + 导入对账；`GET /snapshots/{id}/import-census` | L1 |
+| POST | `/projects/{id}/shacl/validate`、`GET …/shacl/results/{result_id}` | 用项目的形状校验一份数据集（一次运行）；结果含违反的形状、焦点节点、路径与分诊概率；校验引擎缺失时 503 | L0 |
+| GET / POST | `/projects/{id}/capabilities`、`POST /capabilities/{id}/check` | 能力题登记与核对（结论针对具体快照） | L0 / L1 |
+| GET | `/projects/{id}/published-versions` | 已发布版本列表 | L0 |
+| POST | `/projects/{id}/grow`、`GET …/duplicates` | 生长分析（一次运行，不改动本体）；疑似重复候选与概率 | L0 |
+| POST | `/projects/{id}/migrations` | 把旧版本迁移到新版本结构（一次运行，走草稿编辑入口） | L1 |
+| GET / PUT | `/projects/{id}/modeling/governance` | 命名空间、命名规范、模块划分与导入关系 | L0 / L1 |
+| GET / POST | `/projects/{id}/requirements`、`…/alignments` | 建模需求（关联能力题）；对齐关系（可按外部标签检索） | L0 / L1 |
+| POST | `/projects/{id}/exports`、`GET /delivery-bundles/{id}` | 导出交付（受治理：需要已批准且依据未变的提案，走统一执行入口，否则 403/409；`kind = bundle` 产出带清单的交付包与 Markdown 文档）与读取清单 | L2 |
+| GET | `/projects/{id}/templates`、`POST …/runs/from-template` | 任务模板与从模板发起运行（计划来源记为 `template`） | L0 / 取决于内容 |
+| GET | `/projects/{id}/findings` | AI 发现 | L0 |
+| POST | `/projects/{id}/text-generation`、`GET /adjudications/{id}` | 文本驱动生成（需对话模型，否则 503）；终裁记录 | L1 / L0 |
+| POST | `/projects/{id}/published-versions/{version_id}/explorer-link` | 「在 Explorer 中查看」：转成 ContextGraph JSON 并以匿名模式、仅回环地址启动 Explorer；非回环监听时 403 | L0 |
+
+受治理的交付包需要已批准且依据未变的提案（L2）；缺少前端产物时入口以仅接口模式启动并给出构建说明，页面路径返回 503。
 
 ## 关键请求/响应形态
 
@@ -119,6 +172,8 @@
   "estimates": { "duration_seconds": 4, "cost": null, "currency": "CNY", "is_estimate": true },
   "source": "model" }
 ```
+
+按查看者计算的字段（不存储）随详情下发：`viewer.is_author`、`viewer.already_approved`（两票提案里「我是否已投过批准」）、`viewer.can_decide`、`viewer.unavailable_reason`。不属于任何运行、由页面提交的提案，在超时或停止之后由作者重新提交（`POST /proposals/{id}/submit`，产生新的停止时刻）；「从这里继续」对运行才是唯一入口。
 
 `GET /proposals/{id}` →
 

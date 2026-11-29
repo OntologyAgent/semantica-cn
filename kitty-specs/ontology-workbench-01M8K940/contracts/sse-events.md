@@ -63,7 +63,7 @@ data: {"run_id":"01J…","step":3,"status":"partial","duration_ms":2660,"result"
 
 | `event` | 流 | `data` 字段 | 何时发出 |
 |---------|----|-------------|----------|
-| `run.started` | 运行 | `run_id, title, kind, trigger, total_steps?` | 运行受理（`queued`） |
+| `run.started` | 运行、项目 | `run_id, title, kind, trigger, total_steps?` | 运行受理（`queued`） |
 | `plan.proposed` | 运行 | `run_id, plan{goal, steps[], tools[], impact, estimates}` | 计划预览出现（`planning`）；`estimates` 全部是估计值 |
 | `run.resumed` | 运行、项目 | `run_id, from_step, reason` | 开始执行、批准后继续、从这里继续、预算恢复 |
 | `step.started` | 运行 | `run_id, step, title` | 某一步开始 |
@@ -117,7 +117,8 @@ run.finished (completed, summary={…})
 
 | 事件类型 | 运行流 | 项目流 |
 |----------|--------|--------|
-| `run.*`、`plan.*`、`step.*`、`tool.*`、`a2ui`、`approval.required`、`replan.*`、`usage.updated` | 是 | 仅 `run.started`、`run.suspended`、`run.paused`、`run.resumed`、`run.finished`、`run.handed_off` |
+| `run.started`、`run.suspended`、`run.paused`、`run.resumed`、`run.finished`、`run.handed_off`、`run.updated`、`approval.required` | 是 | 是 |
+| `plan.*`、`step.*`、`tool.*`、`a2ui`、`replan.*`、`usage.updated`、`judgment.made`，以及不属于上一行的其余 `run.*` | 是 | 否 |
 | `proposal.updated` | 提案挂在某次运行上时是 | 是 |
 | `thread.message` | 该线程所属的运行 | 否 |
 
@@ -134,6 +135,8 @@ run.finished (completed, summary={…})
 | `handed_off` | 是（等你接手或放弃） |
 | `stopped`（超时、用户停止）、`failed` | 是（等你从这里继续、重试或放弃） |
 | `stopped`（被拒绝、被取消）、`completed`、`partial` | 否 |
+
+「需要你」计数（侧栏入口与运行条上的徽标数）= `needs_you` 为真的运行数；队列里「已暂停」单列一组，但计入该计数。
 
 ## 追加要求按运行状态的处理
 

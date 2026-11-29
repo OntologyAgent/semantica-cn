@@ -185,20 +185,20 @@ erDiagram
 | project_id | ULID | 外键 |
 | title | str | 非空 |
 | kind | enum | `change_set`（变更集：本体差异，如发布）\| `action`（单个不可逆或对外的动作）\| `plan`（L3 的整体计划） |
+| action | json \| None | `kind = action` 时非空：`{tool, args}`（工具注册表中的名称与只含标识符的参数）；与 `run_id`、`step_seq` 一起定位被批准的那个动作 |
 | run_id | ULID \| None | 外键 → Run；由任务的 L2/L3 步骤产生时有值 |
 | step_seq | int \| None | 暂停在运行的哪一步之前 |
 | evidence_version | int | 依据版本，从 1 起；重新计划或采用新依据时递增 |
 | required_role | enum | 执行该动作所需的角色（如 `publisher`）；批准者必须持有它 |
 | what | str | 「要做什么」的说明文字（模板或模型写）；数量不写在文字里 |
 | impact | json | 「影响什么」的结构化数据：数量、是否可撤回、下游 |
-| basis | json | 「凭什么」：来自哪一步、排除了什么、依据工件的引用 |
+| basis | json | 「凭什么」：来自哪一步、排除了什么、依据工件的引用；计划类提案另含 `plan_fingerprint`（批准绑定它） |
 | base_snapshot_id | ULID \| None | 外键；变更所依据的版本（通常为当前已发布版本对应的快照）；首次发布时为空 |
 | target_snapshot_id | ULID | 外键；变更后的版本 |
 | diff_id | ULID | 外键 → Diff |
 | quality_report_id | ULID | 外键 → QualityReport（针对 target） |
 | risk_level | enum | `L2` \| `L3`，取自策略文件 |
 | required_approvals | int | 由风险级别决定（L2 为 1，L3 为 2） |
-| impact | json | 后端计算：变更的类数与属性数、受影响实例数、下游引用 |
 | state | enum | 持久化状态：`draft` \| `proposed` \| `approved` \| `rejected` \| `revised` \| `stopped` \| `executed` \| `timed_out`。`executed` 表示已被执行一次（变更集类即已发布） |
 | author_id | ULID | 外键 → Identity |
 | submitted_at | datetime(UTC) \| None | |
@@ -222,7 +222,7 @@ erDiagram
 | 迁移 | 守卫 |
 |------|------|
 | `draft → proposed` | 角色为建模者且为作者（任务内的步骤以发起者为作者）；差异或动作非空；目标快照质量门通过；当前草稿仍是目标快照；项目已有已发布版本时变更集必须提供基线 |
-| `proposed → approved` | 来自互不相同、且都不是作者的评审者的批准决定数达到 `required_approvals`，且至少一名批准者持有 `required_role`；未超时；当前草稿仍是目标快照（或已采用新依据版本） |
+| `proposed → approved` | 来自互不相同、且都不是作者的评审者的批准决定数达到 `required_approvals`，且**每一名**批准者都持有 `required_role`（与 `contracts/rest-api.md` 一致）；未超时；当前草稿仍是目标快照（或已采用新依据版本） |
 | `proposed → rejected` | 角色为评审者且非作者；未超时；运行停止且不可继续 |
 | `proposed → revised` | 「改一下」：附参数修改；所属运行进入重新计划 |
 | `revised → proposed` | 重新计划完成：依据版本递增，写明改了什么 |
@@ -230,6 +230,7 @@ erDiagram
 | `proposed → stopped` | 用户停止运行 |
 | `timed_out → proposed`、`stopped → proposed` | 「从这里继续」：重新校验依据（指针未变、质量报告仍有效），给出新的停止时刻 |
 | `approved → proposed`（采用新依据版本） | 等待或已批准期间依据有了新版本且用户采用：目标更新、依据版本递增、此前的批准作废（旧决定保留为记录并标记为已被取代） |
+| `approved → stopped` | 执行前用户停止所属运行；授权作废 |
 | `approved → executed` | 凭一次性执行授权执行一次（达到所需人数的批准在同一事务里产生，绑定提案、依据版本与执行身份）；两个指针仍指向依据快照；执行身份仍持有 `required_role`；同一提案只执行一次（唯一约束） |
 | `revised → draft`、`rejected → draft` | 任何时候 |
 
@@ -261,6 +262,7 @@ erDiagram
 | actor_id | ULID | 外键 → Identity |
 | action | enum | `approve` \| `reject` \| `request_changes` \| `stop` |
 | note | str \| None | |
+| params | json \| None | `action = request_changes` 时非空：改过的参数（只含标识符与枚举/数值）；重新计划据此重算，不改写原决定 |
 | evidence_base_snapshot_id | ULID \| None | 决定时的基线快照 |
 | evidence_target_snapshot_id | ULID | 决定时的目标快照 |
 | evidence_version | int | 决定所针对的依据版本 |
@@ -292,12 +294,13 @@ erDiagram
 | id | ULID | 主键 |
 | run_id | ULID | 外键 → Run |
 | goal | str | 一句话目标 |
-| steps | json | `[{seq, title, tool, action_class, risk_level, requires_approval, reentrant, effect_probe, safe_point}]`，按序；不可重入的步骤必须声明 `effect_probe`（如何探测其效果是否已发生），否则不得进入计划 |
+| steps | json | `[{seq, title, tool, action_class, risk_level, requires_approval, reentrant, effect_probe, safe_point}]`，按序；不可重入的步骤必须声明 `effect_probe`（如何探测其效果是否已发生），否则不得进入计划。页内「交给 AI…」发起的计划以**第 0 步**携带选中对象：`{seq: 0, title: "选中的对象", tool: null, risk_level: "L0", evidence: [{type, identifier, snapshot_id}]}`，它不是可执行步骤，只作为后续步骤的凭据并纳入依据校验 |
 | tools | json | 计划用到的工具清单（标出需要批准的） |
 | impact | json | 影响范围：对象数 |
 | estimates | json | 预计耗时与费用；`is_estimate` 恒为真 |
 | source | enum | `model`（模型拟定）\| `template`（任务模板）\| `scripted`（脚本化助手） |
 | approved_by | ULID \| None | L3 计划批准所对应的提案 |
+| fingerprint | str | 计划指纹：`steps`（含参数）的规范 JSON 的 SHA-256；计划类提案的批准绑定它，步骤或参数一变批准即失效 |
 | created_at | datetime(UTC) | |
 
 | Run 字段 | 类型 | 约束 |
@@ -313,6 +316,8 @@ erDiagram
 | proposal_id | ULID \| None | 正在等待的提案 |
 | pause_reason | enum \| None | `awaiting_approval` \| `budget_exhausted` \| `budget_unknown` \| `no_progress` |
 | stop_reason | enum \| None | `rejected` \| `approval_timeout` \| `by_user` \| `canceled` |
+| title | str | 运行标题（任务台、队列与运行头显示；计划预览之前就有，不依赖计划） |
+| created_at | datetime(UTC) | 受理时刻；运行尚未开始时队列显示的就是它 |
 | initiated_by | ULID | 外键 → Identity（发起者） |
 | policy_hash | str | 本次执行所依据的风险策略文件哈希 |
 | source_fingerprints | json | 本次运行读取的来源及其内容指纹 |
@@ -333,7 +338,7 @@ erDiagram
 | result | json \| None | 结构化结果：`{found, skipped, reason, …}` |
 | artifacts | json | 这一步产生的产物引用 `[{artifact_hash, kind}]` |
 | duration_ms | int \| None | |
-| attempts | int | 重试次数 |
+| attempts | int | 执行尝试的总次数，首次计 1（首次即成功则为 1；重试上限 3 次即最大为 4） |
 | executed_by | ULID \| None | 外键 → Identity；L0/L1 步骤为发起者，被批准的步骤为持有 `required_role` 的批准者 |
 | proposal_id | ULID \| None | 该步骤等待的提案 |
 | skip_reason | str \| None | |
@@ -358,7 +363,7 @@ erDiagram
 - 暂停的运行不执行任何步骤。进程重启：`queued`、`running`、`replanning` 标记为 `failed(interrupted)`；`planning`、`waiting_approval`、`paused`、`stopped`、`failed`、`handed_off` 原样保留；之后按计划的恢复表处理被中断的步骤——先探测不可重入步骤的效果是否已经发生，再补记、重做或标记失败。截止时刻按原值生效（停机期间已过期的转为超时停止），无进展计时从最后一个事件起算。
 - 续跑以 `cursor` 为准：序号小于游标的步骤不重跑；不可重入步骤必须声明效果探测，没有声明的不得进入计划；无法判定效果时标记为失败并交给人工。
 - 同一提案至多执行一次（`executed` 的唯一约束，且每枚执行授权只能用一次）；被批准的步骤凭一次性执行授权执行，执行身份取投出最后一票合格批准、持有 `required_role` 的人；审计记录发起者、批准者、执行身份、触发执行者与依据版本。
-- 重试策略：首次立即重试，之后 2/4/8 秒退避，最多 3 次；用尽则运行 `failed` 并保留现场。
+- 重试策略：首次立即重试，之后 2/4/8 秒退避，最多 3 次；用尽则运行 `failed` 并保留现场。**口径**：重试计划为 `(0, 2, 4, 8)` 秒，上限 `max_retries = 3` **不含首次执行**——即最多 4 次尝试，实际用到的退避是 0、2、4 秒；8 秒一档只在上限被配置调高时启用。`attempts` 记尝试总次数（最大为 4）。
 - 用户停止在步骤的安全点生效（`safe_point`）；等待审批时停止，提案转为 `stopped`。
 - 预算用满在下一步开始前暂停（`paused`，原因 `budget_exhausted`），每次模型调用之前也检查预算，已批准的单步执行完；任何一次调用的用量缺失时预算状态为「未知」，同样暂停（原因 `budget_unknown`），由人决定是否按已知部分继续并写审计；超过配置时长没有新事件暂停（原因 `no_progress`）。
 - 步骤的「部分完成」必须附带说明被跳过或失败的数量，并在后面的步骤或审批卡里交代。
@@ -389,6 +394,7 @@ erDiagram
 | kind | enum | `append`（追加要求）\| `question`（追问）\| `edit_request`（等待审批时说怎么改）\| `answer` \| `failure`（固定的失败说明）\| `notice` |
 | content | str | Markdown 文本；渲染时禁用原始 HTML、图片与可导航链接 |
 | sources | json \| None | 助手消息：`{占位符: {artifact, path, value}}` |
+| context | json \| None | 页内问答的视图上下文（`page_key`、筛选、排序、选中）与回答附带的筛选建议（如有） |
 | run_id | ULID \| None | 由本条消息触发的运行或步骤 |
 | a2ui_messages | json | 本条消息下发的协议消息原样保存（重建界面的依据） |
 | through_event_seq | int | 本条消息所覆盖到的事件编号；与 `a2ui_messages` 同一写事务 |
@@ -430,7 +436,7 @@ erDiagram
 |------------------|------|------|
 | seq | INTEGER | 单调递增主键 |
 | project_id | ULID \| None | |
-| actor_id | ULID | 外键 → Identity；**只有已认证身份的操作能产生审计行**（系统事件如策略加载用系统身份） |
+| actor_id | ULID \| None | 外键 → Identity；**只有已认证身份的操作能产生审计行**。系统触发的行（策略加载与变更、截止扫描、运行引擎的执行）没有身份：`actor_id` 为空，`detail.actor` 写 `{kind: system}` 或 `{kind: run_engine, run_id, wake}`，且只限白名单内的动作 |
 | assurance | enum \| None | 决定类事件的保证级别标记 |
 | action | str | 如 `proposal.approve`、`policy.loaded`、`policy.changed_on_disk` |
 | object_type / object_id | str / str | |
@@ -469,6 +475,8 @@ erDiagram
 | prompt_tokens / completion_tokens | int \| None | 取自提供商返回的用量记录；缺失为空 |
 | cost | decimal \| None | 按配置单价折算 |
 | currency | str | 币种 |
+| duration_ms | int \| None | 这一次尝试的耗时；非模型步骤也记一行（token 与费用为空），成本条的步数与耗时由此汇总 |
+| missing_usage | bool | 提供商没有返回用量时为真；任何一行为真则本期预算状态为「未知」 |
 | recorded_at | datetime(UTC) | |
 
 | Budget 字段 | 类型 | 约束 |
@@ -491,7 +499,8 @@ erDiagram
 
 **不变量**：
 - 费用只取提供商返回的用量记录；每次重试各记一行；缺失时界面显示缺失，不估算。成本条显示的是实测，计划预览里的才是估计。
-- 本期已用金额由用量记录求和得到（派生，不存储）；任何一次调用的用量缺失时预算状态为「未知」，不把缺失当零；达到上限时运行在下一步开始前或下一次模型调用之前暂停。工作区总上限在工作区配置文件里，项目预算不得超过它。
+- 本期已用金额由用量记录求和得到（派生，不存储）；任何一次调用的用量缺失时预算状态为「未知」，不把缺失当零；有上限生效、但有模型调用因没配单价而算不出费用时同样为「未知」。达到上限时运行在下一步开始前或下一次模型调用之前暂停。工作区总上限在工作区配置文件里，项目预算不得超过它。预算跨期**不结转**（新一期从零起算）。
+- 耗时只有一个口径：成本条与结束小结显示的都是运行的起止时刻之差；各尝试行的 `duration_ms` 之和只用于重试分析，不显示为耗时（有重试时两者不等）。
 - 同一线程同时至多一个未处理完的输入（`active_input_id` 的唯一约束）。
 - 可委托与否由策略文件按动作类标明；不可逆的动作类与 L3 不可委托。连续批准的计数由决定记录派生（同一发起者、同一动作类、无撤销），任何一次拒绝即清零。授权只免除批准人数：提案与执行入口不变，执行身份为发起者且必须持有 `required_role`，否则照旧出卡；每次运行有次数上限。有效级别在每一步开始的同一事务里求值；动作类由服务端按工具名从策略解析；模型不能开关也不能影响。
 - 授权只能由人在审批卡脚注或治理页显式开启；开启与关闭都写入审计；关闭立即生效。
@@ -525,7 +534,9 @@ erDiagram
 **不变量**：
 - 执行授权与「达到所需人数」的那条决定在同一事务里产生；只有唯一的执行函数能取用它；取用时复核授权未用、依据版本仍是提案的当前版本、执行身份仍持有 `required_role`，任一不满足即作废并写审计。
 - 从页面点「发布」的人是触发执行者（记录在审计里），执行身份仍取自授权；页面上的人若不是任何一枚有效授权的执行身份，只能看到状态，不能触发执行。
+- 触发执行者有两种形态，审计里分列记录：运行内执行是运行引擎（`triggered_by = {kind: run_engine, run_id, wake}`，`wake` 为唤醒事件），页面执行是点击按钮的身份（必然就是某枚有效授权的执行身份）。两者都不是执行身份。
 - 采用新的依据版本会让提案回到 `proposed`、作废既有授权，并把此前的决定标记为已被取代。
+
 ## Entity 24: Judgment（判断记录，只增不改）
 
 决策模型的每一次判断都留痕：凭什么自动采用、为什么交给人，都能回看。
@@ -558,6 +569,92 @@ erDiagram
 - 只增不改；`applied` 为真的记录必须同时有 `threshold_used` 与 `eval_set_version`，且对应的变更必须是可撤销的 L1。
 - 风险级别与动作类不出现在任何判断记录的答案里——它们永不由模型判定。
 - `mode` 默认为 `never`；`auto`/`always` 只能在用户显式触发、单题、限时的场合使用，并记录 `thought_tokens`。
+## Entity 25–30: 能力题、需求、对齐、建模治理、运行反馈、终裁记录
+
+这六个实体在拆分工作包时补入（撰写 M3/M4 的工作包时发现数据模型缺项）；它们与其余实体一样进入首个模式。
+
+| CapabilityQuestion 字段（能力题） | 类型 | 约束 |
+|------------|------|------|
+| id | ULID | 主键 |
+| project_id | ULID | 外键 |
+| question | str | 业务问题的自然语言描述 |
+| answerable | enum | `yes` \| `no` \| `partial` \| `unchecked` |
+| basis | json \| None | 可回答时列出支撑的类与属性标识；不可回答时说明缺什么 |
+| checked_snapshot_id | ULID \| None | 结论针对哪个快照；草稿指针离开它之后回到 `unchecked` |
+| created_at / updated_at | datetime(UTC) | |
+
+| Requirement 字段（建模需求） | 类型 | 约束 |
+|------------|------|------|
+| id | ULID | 主键 |
+| project_id | ULID | 外键 |
+| title / detail | str | 需求的标题与说明 |
+| capability_question_ids | json | 关联的能力题（排序去重） |
+| status | enum | `open` \| `met` \| `dropped` |
+| created_at / updated_at | datetime(UTC) | |
+
+| Alignment 字段（对齐） | 类型 | 约束 |
+|------------|------|------|
+| id | ULID | 主键 |
+| project_id | ULID | 外键 |
+| local_identifier | str | 工作台里的类或属性标识 |
+| vocabulary | str | 外部词汇的名称 |
+| external_iri | str | 外部概念的 IRI |
+| external_label | str | 按标签检索用的外部标签 |
+| relation | enum | `exact` \| `broader` \| `narrower` \| `related` |
+| created_by | ULID | 外键 → Identity |
+| created_at | datetime(UTC) | |
+
+| ModelingGovernance 字段（命名与模块治理，每项目一行） | 类型 | 约束 |
+|------------|------|------|
+| project_id | ULID | 主键、外键 |
+| namespace_policy | json | 命名空间与命名规范（大小写、分隔符、禁用词） |
+| modules | json | 模块划分：`[{module, description, members[]}]`（成员为标识，排序） |
+| import_relations | json | 模块之间的导入关系 |
+| updated_at | datetime(UTC) | |
+
+| Feedback 字段（运行反馈，只增不改） | 类型 | 约束 |
+|------------|------|------|
+| id | ULID | 主键 |
+| run_id | ULID | 外键 → Run |
+| submitted_by | ULID | 外键 → Identity |
+| rating | enum | `helpful` \| `not_helpful` |
+| comment | str \| None | |
+| created_at | datetime(UTC) | |
+
+| Adjudication 字段（终裁记录，只增不改） | 类型 | 约束 |
+|------------|------|------|
+| id | ULID | 主键 |
+| project_id / run_id | ULID | 外键 |
+| proposal_id | ULID | 外键 → Proposal（`kind = action`，动作类 `adjudicate`） |
+| item | json | 有分歧的那一条：维度、对象、生成者结论、审计者结论与各自的概率 |
+| decision | enum | `accept_generator` \| `accept_auditor` \| `reject_both` |
+| rationale | str | 人的终裁理由 |
+| decided_by | ULID | 外键 → Identity（持评审者角色、非发起者） |
+| decided_at | datetime(UTC) | |
+
+**不变量**：
+- 能力题的结论针对具体快照；草稿变化后旧结论不再被当作当前结论。
+- **分歧的裁决机制**：`adjudicate` 是内置动作类，默认风险策略定为 L2、所需角色评审者、不可委托。确定性质量门不通过时不进入交叉复核；两模型在**核心规则**上不一致即构成分歧——运行在「应用生成结果」这一步之前照常暂停并出一张 `kind = action` 的提案，人在审批卡上三选一（接受生成者 / 接受审计者 / 都不接受）；选择写在决定记录的 `params.choice` 里，并写入一条终裁记录。二者一致则自动通过并留痕。
+- 「核心规则」= 质量门里严重级别为错误的断言集合（标识符合法唯一、值域指向存在的类、无兜底残留、非空、数值类型正确）。
+- 运行反馈只增不改；反馈不改变任何运行结论。
+
+## Entity 31: ViewState（视图状态）
+
+agent 对**视图状态**（筛选、排序、选中）的改动由服务端记下原状并可一键撤销；对业务对象的改动不走这条路。
+
+| ViewState 字段 | 类型 | 约束 |
+|------------|------|------|
+| id | ULID | 主键 |
+| project_id | ULID | 外键 |
+| view_key | str | 页面与视图的标识；`(project_id, view_key)` 唯一 |
+| state | json | 当前状态：筛选、排序、选中 |
+| previous_state | json \| None | 由 AI 应用之前的原状；人自己改动时为空 |
+| applied_by | ULID \| None | 外键 → Identity；由 AI 应用时为发起页内问答的人，并带 `applied_by_ai = true` |
+| applied_by_ai | bool | 是否带「AI」来源标记；标记与筛选条件一起写在地址里 |
+| updated_at | datetime(UTC) | |
+
+**不变量**：撤销只针对最近一次由 AI 应用的记录（`previous_state` 非空），恢复原状后该记录标记为已撤销；没有可撤销记录时返回 409。
+
 ## 事务边界（原子性）
 
 | 操作 | 事务外（可重入） | 事务内（显式「立即」事务，守卫在事务内复核） |
@@ -584,3 +681,4 @@ SQLite 默认在第一条写语句时才隐式开启事务，纯读取不进事�
 - 属性：`name`、`type`（`object` \| `data`）、`label`、`comment`、`domain[]`（排序）、`range`（对象属性为排序列表，数据属性为标量）、`source_names[]`（映射到它的原文，排序）。
 - **被剔除、不参与哈希的字段**：一切时间戳、内核的 `validation` 块、仅用于诊断的计数（`generated_at`、`inferred_count`、`occurrence_count`）。`entity_count` 随来源规模变化而与本体结构无关，默认不参与哈希，另存于快照的旁路信息。`source_names` 是溯源信息、不出现在文件里，也不参与哈希，由 `term_map_hash` 覆盖。
 - **标识符来源分两种**：生成与编辑的草稿由适配层以 `base_uri` + 本地名铸造；导入的本体保留原有标识符。
+- **来源依据 `evidence[]`**（可选，排序去重，**参与哈希**）：`[{source_id, locator}]`，`locator` 是来源文档内的段落定位。文本驱动生成的类与属性必须带它；数据驱动生成与导入的条目没有它（缺失与空列表在规范化时视为相同）。

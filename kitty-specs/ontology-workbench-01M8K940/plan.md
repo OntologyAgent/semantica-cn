@@ -15,7 +15,7 @@
 
 **Primary Dependencies**: 后端——fastapi、starlette、uvicorn（下限与现有 `explorer` 依赖组一致）、pyshacl（复用现有 `shacl` 组）、pyoxigraph（复用现有 `tripletstore-oxigraph` 组）、pydantic 与 rdflib（核心已有）、标准库 `sqlite3`；大模型接入经适配层封装 `semantica/llms`，提供商依赖按需加装（如 `llm-deepseek`）。前端——react `^19.2.4`、`@a2ui/react` 0.16.1、`@a2ui/web_core` 0.16.1、`@a2ui/markdown-it` 0.2.4（三者精确锁版）、zod `^3.25.76`、vite `^6.4.4`、i18next 与 react-i18next（与 Explorer 同版）。不引入界面组件库、对象关系映射、迁移框架或消息队列。 本地决策模型（与 JEV 同类）经 HTTP JSON 接入其 `/v1/systemone`，使用核心已有的 `requests`，不引入新依赖，也不随包分发权重。
 
-**Storage**: SQLite（标准库 `sqlite3`，WAL 模式）保存元数据、状态、持久化事件日志（含每项目的事件计数器）与审计；内容寻址工件库保存快照、导入原件、导出文件与报告全文（`<工作区根>/objects/<哈希前两位>/<哈希>`，写入经临时文件原子改名，命中时重算校验）；工作区根默认 `~/.semantica/workbench/`，环境变量 `SEMANTICA_WORKBENCH_ROOT` 可覆盖。来源文件只允许位于两个根之下：仓库根（只读引用既有资产）与 `<工作区根>/sources/`（上传件）；工作区根的其余部分不可被来源引用。仓库内的 `projects/` 是本地素材目录，不作运行时数据目录。
+**Storage**: SQLite（标准库 `sqlite3`，WAL 模式）保存元数据、状态、持久化事件日志（含每项目的事件计数器）与审计；内容寻址工件库保存快照、导入原件、导出文件与报告全文（`<工作区根>/artifacts/<哈希前两位>/<哈希>`，写入经临时目录里的临时文件后原子改名，命中时重算校验）；工作区根默认 `~/.semantica/workbench/`，环境变量 `SEMANTICA_WORKBENCH_ROOT` 可覆盖。来源文件只允许位于两个根之下：仓库根（只读引用既有资产）与 `<工作区根>/sources/`（上传件）；工作区根的其余部分不可被来源引用。仓库内的 `projects/` 是本地素材目录，不作运行时数据目录。
 **Model endpoints**: 对话模型经 `semantica/llms`（默认 DeepSeek，可配置更换）；本地决策模型默认 `http://127.0.0.1:8090`（环境变量 `SEMANTICA_WORKBENCH_DECISION_URL` 可覆盖），启动时探测其 `/health`；除这两个配置的端点外不发起网络请求。
 
 **Testing**: pytest 按模块运行，大模型调用全部以假实现注入（配合型与敌意型各一）；路由用 TestClient；重启恢复用子进程在注入点 `SIGKILL`；前端用 Node 内置 test runner（tsx + jsdom + testing-library，与 Explorer 一致）；协议消息的金标样本必须经过应用自己的真实消息处理器；Playwright 端到端只针对「构建产物 + 真实 `create_app()` + 临时工作区」，不用开发服务器加伪造接口；自动化可访问性扫描（axe）跑「页面 × 可直达状态 × 四档宽度」，并脚本断言无横向滚动与焦点不被遮挡；界面技能的 `shoot.py --widths 1440,768,390` 做截图审查；守卫与门类测试覆盖上游零改动（路径白名单）、分层导入门（AST，含变异验证）、审计防篡改、安全基线、事务纪律、连接上限、导出往返、导入对账。 任务台界面由六类运行的回放事件流夹具驱动并测试，不用手写的静态假状态。
@@ -159,6 +159,7 @@ semantica/workbench/                    # 后端：新包（被 packages.find �
 │   ├── canonical.py                    # 规范形态与内容哈希
 │   ├── draft_ops.py                    # 草稿可逆编辑的唯一入口
 │   ├── generate.py, ingest.py          # 生成；导入（保留原 IRI、导入声明与注释；对账）
+│   ├── explorer_graph.py                # 已发布快照 → ContextGraph JSON（Explorer 深链用；以 ContextGraph.save_to_file 的输出为准）
 │   ├── quality.py, diff.py, grow.py    # 质量门 + 自有断言、确定性差异、生长建议
 │   ├── export.py, shacl.py, align.py   # 导出视图、导出与往返核对、校验、对齐与词表
 │   ├── llm.py                          # 对话模型的封装（显式 provider/model，可注入假实现）
@@ -210,6 +211,10 @@ tests/workbench/                        # 后端测试，镜像包结构
 ```
 
 **Structure Decision**: 采用「单仓库内新增同级目录」：后端是 `semantica` 下的新子包，前端是与 `explorer/` 平级的新目录。选它而不是扩展 Explorer，原因有三：Explorer 的路由、会话与界面都绑定在进程内存状态上，无法承接持久化与审批；开闭原则要求不侵入上游文件；两者并行可以让 Explorer 保持零风险。前端构建产物放在**包内** `semantica/workbench/static/` 而不是 `semantica/static/workbench/`，因为 Explorer 的构建会清空 `semantica/static/`，且现有包数据模式不包含子目录。大模型封装放进 `kernel/` 而不是 `agent/`，是为了让 I-8 的导入门没有例外。卡面状态的推导函数只放在服务端 `domain/display_state.py`，前端不再有第二份实现。 任务台的 14 个组件是手写的 React 组件，由运行记录与事件渲染；A2UI 只承载产物卡片——任务台回答「它在做什么、要不要继续」，每轮都一样，且关系到审批，不能让模型影响它的结构；产物卡片回答「现在该给人看什么」，每轮不一样。
+
+**工作区布局与配置**（运行时数据，不在仓库里）：工作区根目录下有 `workspace.db`、`artifacts/`（内容寻址工件库）、`sources/`（来源允许根的默认值）、`policy/risk_policy.yaml`（风险策略；首次启动时若不存在，从包内 `policy/risk_policy.default.yaml` 复制一份，之后只由人编辑，哈希与变更检测针对这份工作区文件）、`workspace.yaml`（工作区配置：预算总上限 `budget_cap` 与币种 `currency`、单价表 `pricing`（按模型：每百万输入/输出 token 的价格，未配置的模型算不出费用）、对话模型与本地决策模型的地址等；环境变量可覆盖）、`identities.yaml`（增设身份用）。`settings.py` 的取值顺序：环境变量 > `workspace.yaml` > 内置默认。
+
+**迁移命名**：首个模式 `001_init.sql` 一次建齐全部实体；确有必要时后续工作包以自己的编号命名迁移文件（如 `025_audit.sql`），迁移器按文件名顺序执行。
 
 对既有文件的改动清单（规格 C-001 允许范围内）：
 
@@ -296,6 +301,9 @@ stateDiagram-v2
   proposed --> revised: 要求修改
   proposed --> timed_out: 超时，默认 15 分钟
   proposed --> stopped: 用户停止
+  approved --> stopped: 执行前用户停止所属运行
+  revised --> proposed: 重新计划完成，依据版本递增
+  approved --> proposed: 采用新依据版本，旧批准作废
   approved --> executed: 凭一次性执行授权执行一次，两个指针未变，质量门有效
   revised --> draft
   rejected --> draft
@@ -315,6 +323,7 @@ stateDiagram-v2
   [*] --> queued
   queued --> planning: 计划先行适用
   queued --> running: 其余任务
+  queued --> failed: 受理后、开始前被中断（重启）
   planning --> running: 开始执行（L0/L1）
   planning --> waiting_approval: L3 的计划批准
   planning --> stopped: 取消
@@ -327,6 +336,7 @@ stateDiagram-v2
   waiting_approval --> running: 批准并继续，以批准者身份执行该步
   waiting_approval --> replanning: 改一下
   replanning --> waiting_approval: 重新计划完成，写明改了什么
+  replanning --> failed: 重新计划中被中断
   waiting_approval --> stopped: 拒绝，超时，或用户停止
   running --> handed_off: 转人工
   handed_off --> running: 接手完成
@@ -337,6 +347,7 @@ stateDiagram-v2
   stopped --> running: 从这里继续，按恢复表
   failed --> handed_off: 转人工
   failed --> running: 重试该步或改参数
+  failed --> stopped: 放弃
   completed --> [*]
   partial --> [*]
 ```
@@ -393,7 +404,7 @@ sequenceDiagram
   E->>A: 执行身份、触发执行者
 ```
 
-要点：执行身份取投出**最后一票合格批准**、持有 `required_role` 的人（L3 需要两票时同样如此）；从页面点「发布」的人是触发执行者，执行身份仍取自授权；预置的发布者身份同时具备评审者角色，否则本地无人能批准发布；**只有一个执行函数**能调用被批准动作的处理函数，运行内执行与页面执行都经过它。
+要点：执行身份取投出**最后一票合格批准**、持有 `required_role` 的人（L3 需要两票时同样如此；每一票合格批准都要求批准者持有 `required_role`）；从页面点「发布」的人是触发执行者，执行身份仍取自授权，且**点按钮的人必须就是某枚有效授权的执行身份**，否则只能查看；运行内执行时触发执行者是运行引擎（审计分列记录）；预置的发布者身份同时具备评审者角色，否则本地无人能批准发布；**只有一个执行函数**能调用被批准动作的处理函数，运行内执行与页面执行都经过它。
 
 ### 恢复表
 
@@ -424,9 +435,10 @@ sequenceDiagram
 | `waiting_approval` | 转成修改建议 | 受理 | 受理，转为「改一下」 |
 | `replanning` | 不受理（409） | 受理 | 不受理（409） |
 | `paused` | 先挂起，继续后并入 | 受理 | 受理 |
-| `stopped`、`failed`、终态 | 发起一个新的运行 | 受理 | 不受理 |
+| `stopped`、`failed`、终态 | 发起一个新的运行 | 受理 | 不受理（409 `RUN_NOT_RESUMABLE`） |
 
-这张表并入运行状态机的表驱动测试。
+这张表并入运行状态机的表驱动测试；表外的输入类型一律 400。
+
 ### 事件流与重连
 
 ```mermaid
@@ -590,7 +602,7 @@ sequenceDiagram
 - **Relevant requirements**: FR-023、FR-024
 - **Affected surfaces**: `semantica/workbench/agent/dual_model.py`、`kernel/{generate,llm}.py`
 - **Sequencing/depends-on**: IC-10
-- **Risks**: 内核的文本生成路径没有默认模型且未经核实可靠——显式传入提供商与模型并在适配层兜底；中文文档里模板编号有不一致（H、I 未定义），以 A–G 为准。
+- **Risks**: 内核的文本生成路径没有默认模型且未经核实可靠——显式传入提供商与模型并在适配层兜底；中文文档里模板编号有不一致（H、I 未定义），以 A–G 为准。分歧的裁决不另起机制：`adjudicate` 是内置动作类（默认策略 L2），走同一套提案与审批卡，人在卡上三选一并写入只增不改的终裁记录（data-model.md Entity 30）。
 
 ### IC-14 — 交付与衔接
 
@@ -598,7 +610,7 @@ sequenceDiagram
 - **Relevant requirements**: FR-060、FR-061、FR-062、US10
 - **Affected surfaces**: `semantica/workbench/kernel/export.py`、`services/export.py`、新增的 MCP 资源模块
 - **Sequencing/depends-on**: IC-05、IC-11、IC-12
-- **Risks**: Explorer 要求启动时必须有图文件且其界面不携带密钥，深链只在本地匿名模式下可用，需在界面上如实说明；MCP 出口有两个不一致的服务器实现，以新增模块的方式暴露而不改动它们。
+- **Risks**: 已核实：Explorer 只以 `--graph <ContextGraph JSON>` 启动且加载的是上下文图而不是本体，其鉴权只认环境变量（`SEMANTICA_ALLOW_ANONYMOUS=true` 即匿名）。深链 = 适配层把已发布快照转成 ContextGraph JSON（`kernel/explorer_graph.py`，以 `ContextGraph.save_to_file` 的输出为准）→ 以匿名模式、仅回环地址启动 Explorer；界面如实写明「匿名、仅本机」。MCP 出口不引入 SDK（C-005）：仓库两个既有实现都是手写的 stdio JSON-RPC，新增模块沿用该线协议并以新增方式暴露，不改动它们。
 
 ### IC-15 — 验证与质量门
 
@@ -711,6 +723,7 @@ sequenceDiagram
 | R-23 | 回放夹具与真实事件漂移；「夹具由真实运行录制」与「任务台从夹具开始搭」互相等待 | 中 | 中 | 先写驱动运行引擎的场景脚本（含预算暂停的最小实现），再导出夹具，再搭任务台；夹具记录事件结构哈希，结构变更而未重录时测试变红；线上与回放共用同一个折叠函数 |
 | R-24 | 决策模型时延：本机实测约 130–160 个输入 token 的状态，每题一次前向约 2.5 秒；开启长思考后一道没把握的题可达数分钟；状态越长越慢 | 高 | 中 | 默认 `think_mode=never`；状态不超过 300 个 token（先用确定性检索取短名单）；批量判断作为可见、可停止的步骤；长思考只在用户显式触发时对单题开启并限时；服务不可用时判断交给人 |
 | R-25 | 决策模型权重为非商业许可；Q4_K_M 量化有精度损失（仓库自述最多 4.3 分） | 中 | 中 | 不随包分发权重（C-009）；在工作台自己的评测集上校准阈值，审计类用途阈值更高；阈值与评测集版本随判断留痕 |
+| R-26 | 某条流的事件在客户端离线期间被全部清理、且此后再无新事件：按流判断缺口的判据不会触发重同步，客户端可能停在旧视图上而不自知 | 低 | 中 | 当前以重连时核对运行快照的 `as_of_seq` 兜底；后续决策候选：每条流保留一个不清理的「流头」事件（登记为待定项） |
 
 ## Test Strategy
 

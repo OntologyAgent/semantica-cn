@@ -1,0 +1,1103 @@
+{
+  "version": 1,
+  "mission_slug": "ontology-workbench-01M8K940",
+  "mission_id": "01M8K940HCBX2D15PH2TAFH8D8",
+  "mission_branch": "kitty/mission-ontology-workbench-01M8K940",
+  "target_branch": "feature/ontology-workbench",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "MANIFEST.in",
+        "pyproject.toml",
+        "semantica/workbench/.gitignore",
+        "semantica/workbench/__init__.py",
+        "semantica/workbench/__main__.py",
+        "semantica/workbench/app.py",
+        "semantica/workbench/cli.py",
+        "semantica/workbench/routes/__init__.py",
+        "semantica/workbench/routes/meta.py",
+        "semantica/workbench/settings.py",
+        "tests/workbench/__init__.py",
+        "tests/workbench/conftest.py",
+        "tests/workbench/guard/__init__.py",
+        "tests/workbench/guard/baseline.json",
+        "tests/workbench/guard/test_layering.py",
+        "tests/workbench/guard/test_upstream_untouched.py",
+        "tests/workbench/test_app_skeleton.py",
+        "tests/workbench/test_cli.py",
+        "tests/workbench/test_packaging.py",
+        "uv.lock"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "semantica/workbench/artifacts.py",
+        "semantica/workbench/db/__init__.py",
+        "semantica/workbench/db/connection.py",
+        "semantica/workbench/db/hashing.py",
+        "semantica/workbench/db/ids.py",
+        "semantica/workbench/db/migrations.py",
+        "semantica/workbench/db/migrations/001_init.sql",
+        "semantica/workbench/repositories/__init__.py",
+        "semantica/workbench/repositories/audit_events.py",
+        "semantica/workbench/repositories/base.py",
+        "semantica/workbench/repositories/diffs.py",
+        "semantica/workbench/repositories/event_log.py",
+        "semantica/workbench/repositories/identities.py",
+        "semantica/workbench/repositories/projects.py",
+        "semantica/workbench/repositories/quality_reports.py",
+        "semantica/workbench/repositories/snapshots.py",
+        "semantica/workbench/repositories/sources.py",
+        "tests/workbench/test_artifacts.py",
+        "tests/workbench/test_migrations.py",
+        "tests/workbench/test_persistence.py",
+        "tests/workbench/test_restart.py"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "tracker-integration",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-f",
+      "wp_ids": [
+        "WP06"
+      ],
+      "write_scope": [
+        "semantica/workbench/kernel/__init__.py",
+        "semantica/workbench/kernel/_gate.py",
+        "semantica/workbench/kernel/identify.py",
+        "semantica/workbench/kernel/normalize_in.py",
+        "tests/workbench/kernel/__init__.py",
+        "tests/workbench/kernel/conftest.py",
+        "tests/workbench/kernel/fixtures/input/**",
+        "tests/workbench/kernel/test_gate.py",
+        "tests/workbench/kernel/test_identify.py",
+        "tests/workbench/kernel/test_normalize_in.py"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-c",
+      "wp_ids": [
+        "WP03"
+      ],
+      "write_scope": [
+        "semantica/workbench/auth.py",
+        "semantica/workbench/domain/**",
+        "semantica/workbench/policy/**",
+        "semantica/workbench/routes/identity.py",
+        "tests/workbench/domain/**",
+        "tests/workbench/guard/test_audit_tamper.py",
+        "tests/workbench/routes/test_identity.py",
+        "tests/workbench/test_auth.py",
+        "tests/workbench/test_risk_policy.py"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-b"
+      ],
+      "parallel_group": 2
+    },
+    {
+      "lane_id": "lane-g",
+      "wp_ids": [
+        "WP07"
+      ],
+      "write_scope": [
+        "semantica/workbench/kernel/canonical.py",
+        "semantica/workbench/kernel/diff.py",
+        "semantica/workbench/kernel/export.py",
+        "semantica/workbench/kernel/quality.py",
+        "tests/workbench/kernel/fixtures/export/**",
+        "tests/workbench/kernel/test_canonical.py",
+        "tests/workbench/kernel/test_diff.py",
+        "tests/workbench/kernel/test_export_roundtrip.py",
+        "tests/workbench/kernel/test_quality.py"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "legacy-cleanup"
+      ],
+      "depends_on_lanes": [
+        "lane-f"
+      ],
+      "parallel_group": 2
+    },
+    {
+      "lane_id": "lane-d",
+      "wp_ids": [
+        "WP04"
+      ],
+      "write_scope": [
+        "workbench/.gitignore",
+        "workbench/.npmrc",
+        "workbench/DESIGN.md",
+        "workbench/README.md",
+        "workbench/e2e/shell.spec.ts",
+        "workbench/package-lock.json",
+        "workbench/package.json",
+        "workbench/playwright.config.ts",
+        "workbench/scripts/a11y-scan.mjs",
+        "workbench/scripts/check-i18n.mjs",
+        "workbench/scripts/measure.js",
+        "workbench/scripts/shoot.py",
+        "workbench/src/App.tsx",
+        "workbench/src/api/client.ts",
+        "workbench/src/api/identity.ts",
+        "workbench/src/i18n/**",
+        "workbench/src/main.tsx",
+        "workbench/src/router.tsx",
+        "workbench/src/security/**",
+        "workbench/src/shell/**",
+        "workbench/src/styles/**",
+        "workbench/tests/setup/**",
+        "workbench/tests/shell/**",
+        "workbench/tsconfig.json",
+        "workbench/vite.config.ts",
+        "workbench/vitest.config.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "app-shell",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-a",
+        "lane-c"
+      ],
+      "parallel_group": 3
+    },
+    {
+      "lane_id": "lane-h",
+      "wp_ids": [
+        "WP08"
+      ],
+      "write_scope": [
+        "semantica/workbench/kernel/generate.py",
+        "semantica/workbench/routes/exports.py",
+        "semantica/workbench/routes/projects.py",
+        "semantica/workbench/routes/quality.py",
+        "semantica/workbench/routes/snapshots.py",
+        "semantica/workbench/routes/sources.py",
+        "semantica/workbench/services/__init__.py",
+        "semantica/workbench/services/export.py",
+        "semantica/workbench/services/generation.py",
+        "semantica/workbench/services/project.py",
+        "semantica/workbench/services/quality.py",
+        "semantica/workbench/services/snapshot.py",
+        "semantica/workbench/services/source.py",
+        "tests/workbench/fixtures/**",
+        "tests/workbench/routes/__init__.py",
+        "tests/workbench/routes/conftest.py",
+        "tests/workbench/routes/test_exports.py",
+        "tests/workbench/routes/test_projects.py",
+        "tests/workbench/routes/test_quality.py",
+        "tests/workbench/routes/test_snapshots.py",
+        "tests/workbench/routes/test_sources.py",
+        "tests/workbench/services/__init__.py",
+        "tests/workbench/services/conftest.py",
+        "tests/workbench/services/test_export_service.py",
+        "tests/workbench/services/test_generation_service.py",
+        "tests/workbench/services/test_project_service.py",
+        "tests/workbench/services/test_quality_service.py",
+        "tests/workbench/services/test_snapshot_service.py",
+        "tests/workbench/services/test_source_service.py",
+        "tests/workbench/test_security_baseline.py"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-b",
+        "lane-c",
+        "lane-f",
+        "lane-g"
+      ],
+      "parallel_group": 3
+    },
+    {
+      "lane_id": "lane-i",
+      "wp_ids": [
+        "WP09"
+      ],
+      "write_scope": [
+        "semantica/workbench/repositories/plans.py",
+        "semantica/workbench/repositories/runs.py",
+        "semantica/workbench/services/run_engine/__init__.py",
+        "semantica/workbench/services/run_engine/compose.py",
+        "semantica/workbench/services/run_engine/engine.py",
+        "semantica/workbench/services/run_engine/hooks.py",
+        "semantica/workbench/services/run_engine/recovery.py",
+        "semantica/workbench/services/run_engine/scanner.py",
+        "semantica/workbench/services/run_engine/steps.py",
+        "semantica/workbench/services/run_engine/worker.py",
+        "tests/workbench/run_engine/__init__.py",
+        "tests/workbench/run_engine/conftest.py",
+        "tests/workbench/run_engine/helpers/**",
+        "tests/workbench/run_engine/test_engine_core.py",
+        "tests/workbench/run_engine/test_recovery_table.py",
+        "tests/workbench/run_engine/test_retry_policy.py",
+        "tests/workbench/run_engine/test_scanner.py"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-b",
+        "lane-c"
+      ],
+      "parallel_group": 3
+    },
+    {
+      "lane_id": "lane-e",
+      "wp_ids": [
+        "WP05"
+      ],
+      "write_scope": [
+        "semantica/workbench/a2ui/__init__.py",
+        "semantica/workbench/a2ui/catalog.json",
+        "semantica/workbench/a2ui/consistency.py",
+        "semantica/workbench/a2ui/core.py",
+        "semantica/workbench/a2ui/loader.py",
+        "semantica/workbench/routes/a2ui.py",
+        "tests/workbench/a2ui/__init__.py",
+        "tests/workbench/a2ui/golden/base/**",
+        "tests/workbench/a2ui/test_catalog_consistency.py",
+        "tests/workbench/a2ui/test_core.py",
+        "tests/workbench/routes/test_a2ui.py",
+        "workbench/e2e/a2ui.spec.ts",
+        "workbench/src/dev/**",
+        "workbench/src/features/a2ui/**",
+        "workbench/tests/a2ui/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-a",
+        "lane-d"
+      ],
+      "parallel_group": 4
+    },
+    {
+      "lane_id": "lane-j",
+      "wp_ids": [
+        "WP10"
+      ],
+      "write_scope": [
+        "semantica/workbench/eventbus.py",
+        "semantica/workbench/routes/events.py",
+        "semantica/workbench/services/stream.py",
+        "tests/workbench/test_event_log.py",
+        "tests/workbench/test_resync.py",
+        "tests/workbench/test_stream_limits.py",
+        "workbench/src/api/sse.ts",
+        "workbench/tests/api/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-b",
+        "lane-c",
+        "lane-d"
+      ],
+      "parallel_group": 4
+    },
+    {
+      "lane_id": "lane-l",
+      "wp_ids": [
+        "WP12"
+      ],
+      "write_scope": [
+        "workbench/e2e/projects.spec.ts",
+        "workbench/e2e/sources.spec.ts",
+        "workbench/src/features/projects/**",
+        "workbench/src/features/sources/**",
+        "workbench/tests/projects/**",
+        "workbench/tests/sources/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-d",
+        "lane-h"
+      ],
+      "parallel_group": 4
+    },
+    {
+      "lane_id": "lane-m",
+      "wp_ids": [
+        "WP13"
+      ],
+      "write_scope": [
+        "semantica/workbench/kernel/draft_ops.py",
+        "semantica/workbench/repositories/terms.py",
+        "semantica/workbench/routes/draft.py",
+        "semantica/workbench/routes/terms.py",
+        "semantica/workbench/services/draft.py",
+        "tests/workbench/kernel/test_draft_ops.py",
+        "tests/workbench/routes/test_draft.py",
+        "tests/workbench/routes/test_terms.py",
+        "tests/workbench/services/test_draft_service.py"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-g",
+        "lane-h"
+      ],
+      "parallel_group": 4
+    },
+    {
+      "lane_id": "lane-o",
+      "wp_ids": [
+        "WP15"
+      ],
+      "write_scope": [
+        "semantica/workbench/repositories/decisions.py",
+        "semantica/workbench/repositories/evidence_versions.py",
+        "semantica/workbench/repositories/execution_grants.py",
+        "semantica/workbench/repositories/proposals.py",
+        "semantica/workbench/repositories/published_versions.py",
+        "semantica/workbench/routes/proposals.py",
+        "semantica/workbench/services/approval.py",
+        "semantica/workbench/services/execution.py",
+        "semantica/workbench/services/proposal.py",
+        "semantica/workbench/services/publish.py",
+        "tests/workbench/guard/test_execution_gate.py",
+        "tests/workbench/routes/test_proposals.py",
+        "tests/workbench/services/test_approval_service.py",
+        "tests/workbench/services/test_execution_service.py",
+        "tests/workbench/services/test_proposal_service.py",
+        "tests/workbench/services/test_publish_service.py",
+        "tests/workbench/test_transaction_discipline.py"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-c",
+        "lane-h",
+        "lane-i"
+      ],
+      "parallel_group": 4
+    },
+    {
+      "lane_id": "lane-y",
+      "wp_ids": [
+        "WP25"
+      ],
+      "write_scope": [
+        "semantica/workbench/db/migrations/025_audit.sql",
+        "semantica/workbench/kernel/ingest.py",
+        "semantica/workbench/kernel/shacl.py",
+        "semantica/workbench/repositories/capabilities.py",
+        "semantica/workbench/repositories/census.py",
+        "semantica/workbench/routes/capabilities.py",
+        "semantica/workbench/routes/ingest.py",
+        "semantica/workbench/routes/shacl.py",
+        "semantica/workbench/services/capability.py",
+        "semantica/workbench/services/ingest.py",
+        "semantica/workbench/services/shacl.py",
+        "tests/workbench/kernel/fixtures/import/**",
+        "tests/workbench/kernel/test_import_census.py",
+        "tests/workbench/kernel/test_shacl.py",
+        "tests/workbench/routes/test_capabilities.py",
+        "tests/workbench/routes/test_ingest.py",
+        "tests/workbench/routes/test_shacl.py",
+        "tests/workbench/services/test_capability_service.py",
+        "tests/workbench/services/test_ingest_service.py",
+        "tests/workbench/services/test_shacl_service.py"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-g",
+        "lane-h"
+      ],
+      "parallel_group": 4
+    },
+    {
+      "lane_id": "lane-k",
+      "wp_ids": [
+        "WP11"
+      ],
+      "write_scope": [
+        "semantica/workbench/a2ui/builder.py",
+        "semantica/workbench/a2ui/cards/ClassTable.json",
+        "semantica/workbench/a2ui/cards/DraftDiff.json",
+        "semantica/workbench/a2ui/cards/ExportResult.json",
+        "semantica/workbench/a2ui/cards/ProjectCard.json",
+        "semantica/workbench/a2ui/cards/PropertyTable.json",
+        "semantica/workbench/a2ui/cards/QualityReport.json",
+        "semantica/workbench/a2ui/cards/SourceSummary.json",
+        "semantica/workbench/a2ui/compile.py",
+        "semantica/workbench/routes/artifacts.py",
+        "semantica/workbench/routes/runs.py",
+        "semantica/workbench/services/run_events.py",
+        "tests/workbench/a2ui/golden/cards/**",
+        "tests/workbench/a2ui/test_builder.py",
+        "tests/workbench/a2ui/test_compile.py",
+        "tests/workbench/routes/test_artifacts.py",
+        "tests/workbench/routes/test_runs.py",
+        "tests/workbench/services/test_run_events.py",
+        "workbench/e2e/trace.spec.ts",
+        "workbench/src/features/console/artifact-preview/**",
+        "workbench/src/features/console/console.css",
+        "workbench/src/features/console/model.ts",
+        "workbench/src/features/console/trace/**",
+        "workbench/tests/console/artifact-preview/**",
+        "workbench/tests/console/trace/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-e",
+        "lane-h",
+        "lane-i",
+        "lane-j"
+      ],
+      "parallel_group": 5
+    },
+    {
+      "lane_id": "lane-p",
+      "wp_ids": [
+        "WP16"
+      ],
+      "write_scope": [
+        "semantica/workbench/routes/run_control.py",
+        "semantica/workbench/services/run_engine/handoff.py",
+        "semantica/workbench/services/run_engine/replan.py",
+        "semantica/workbench/services/run_engine/suspension.py",
+        "semantica/workbench/services/run_engine/wake.py",
+        "tests/workbench/routes/test_run_control.py",
+        "tests/workbench/run_engine/test_handoff.py",
+        "tests/workbench/run_engine/test_replan.py",
+        "tests/workbench/run_engine/test_restart_waiting.py",
+        "tests/workbench/run_engine/test_state_matrix.py",
+        "tests/workbench/run_engine/test_suspension.py",
+        "tests/workbench/run_engine/test_wake_events.py"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-j",
+        "lane-o"
+      ],
+      "parallel_group": 5
+    },
+    {
+      "lane_id": "lane-}",
+      "wp_ids": [
+        "WP29"
+      ],
+      "write_scope": [
+        "semantica/workbench/db/migrations/029_governance_delivery.sql",
+        "semantica/workbench/kernel/align.py",
+        "semantica/workbench/repositories/alignments.py",
+        "semantica/workbench/repositories/export_bundles.py",
+        "semantica/workbench/repositories/requirements.py",
+        "semantica/workbench/routes/delivery.py",
+        "semantica/workbench/routes/modeling_governance.py",
+        "semantica/workbench/services/alignment.py",
+        "semantica/workbench/services/delivery.py",
+        "semantica/workbench/services/modeling_governance.py",
+        "semantica/workbench/services/requirements.py",
+        "tests/workbench/routes/test_delivery.py",
+        "tests/workbench/routes/test_modeling_governance.py",
+        "tests/workbench/services/test_alignment_service.py",
+        "tests/workbench/services/test_delivery_service.py",
+        "tests/workbench/services/test_modeling_governance_service.py",
+        "tests/workbench/services/test_requirements_service.py",
+        "workbench/e2e/delivery.spec.ts",
+        "workbench/src/features/delivery/**",
+        "workbench/src/features/modeling/**",
+        "workbench/tests/delivery/**",
+        "workbench/tests/modeling/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-h",
+        "lane-o"
+      ],
+      "parallel_group": 5
+    },
+    {
+      "lane_id": "lane-n",
+      "wp_ids": [
+        "WP14"
+      ],
+      "write_scope": [
+        "workbench/e2e/draft-edit.spec.ts",
+        "workbench/e2e/ontology.spec.ts",
+        "workbench/e2e/quality.spec.ts",
+        "workbench/src/features/ontology/**",
+        "workbench/src/features/quality/report/**",
+        "workbench/src/features/versions/timeline/**",
+        "workbench/tests/ontology/**",
+        "workbench/tests/quality/report/**",
+        "workbench/tests/versions/timeline/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-k",
+        "lane-l",
+        "lane-m"
+      ],
+      "parallel_group": 6
+    },
+    {
+      "lane_id": "lane-q",
+      "wp_ids": [
+        "WP17"
+      ],
+      "write_scope": [
+        "semantica/workbench/repositories/budgets.py",
+        "semantica/workbench/repositories/usage.py",
+        "semantica/workbench/routes/usage.py",
+        "semantica/workbench/services/budget.py",
+        "semantica/workbench/services/run_engine/budget_gate.py",
+        "semantica/workbench/services/usage.py",
+        "semantica/workbench/usage.py",
+        "tests/workbench/routes/test_usage.py",
+        "tests/workbench/run_engine/test_budget_pause.py",
+        "tests/workbench/services/test_budget_service.py",
+        "tests/workbench/services/test_usage_service.py"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-p"
+      ],
+      "parallel_group": 6
+    },
+    {
+      "lane_id": "lane-s",
+      "wp_ids": [
+        "WP19"
+      ],
+      "write_scope": [
+        "semantica/workbench/agent/__init__.py",
+        "semantica/workbench/agent/card_plan.py",
+        "semantica/workbench/agent/grounding.py",
+        "semantica/workbench/agent/orchestrator.py",
+        "semantica/workbench/agent/planner.py",
+        "semantica/workbench/agent/scripted.py",
+        "semantica/workbench/agent/tools.py",
+        "semantica/workbench/kernel/llm.py",
+        "semantica/workbench/routes/plans.py",
+        "tests/workbench/agent/__init__.py",
+        "tests/workbench/agent/conftest.py",
+        "tests/workbench/agent/fakes/**",
+        "tests/workbench/agent/test_card_plan.py",
+        "tests/workbench/agent/test_grounding.py",
+        "tests/workbench/agent/test_hostile_model.py",
+        "tests/workbench/agent/test_orchestrator.py",
+        "tests/workbench/agent/test_planner.py",
+        "tests/workbench/agent/test_scripted.py",
+        "tests/workbench/agent/test_tools.py",
+        "tests/workbench/kernel/test_llm.py",
+        "tests/workbench/routes/test_plans.py"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-k",
+        "lane-p"
+      ],
+      "parallel_group": 6
+    },
+    {
+      "lane_id": "lane-r",
+      "wp_ids": [
+        "WP18"
+      ],
+      "write_scope": [
+        "semantica/workbench/routes/replay.py",
+        "semantica/workbench/services/replay.py",
+        "semantica/workbench/tools/export_replay.py",
+        "tests/workbench/replays/**",
+        "tests/workbench/routes/test_replay.py",
+        "tests/workbench/run_engine/scenarios/**",
+        "tests/workbench/services/test_replay_export.py",
+        "tests/workbench/test_replays.py",
+        "workbench/e2e/replays.spec.ts",
+        "workbench/src/features/console/fold.ts",
+        "workbench/src/features/console/replays/**",
+        "workbench/tests/console/fold/**",
+        "workbench/tests/console/replays/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-k",
+        "lane-p",
+        "lane-q"
+      ],
+      "parallel_group": 7
+    },
+    {
+      "lane_id": "lane-t",
+      "wp_ids": [
+        "WP20"
+      ],
+      "write_scope": [
+        "semantica/workbench/repositories/threads.py",
+        "semantica/workbench/routes/threads.py",
+        "semantica/workbench/services/thread.py",
+        "tests/workbench/routes/test_threads.py",
+        "tests/workbench/services/test_thread_service.py",
+        "tests/workbench/test_message_watermark.py",
+        "workbench/e2e/composer.spec.ts",
+        "workbench/src/features/console/composer/**",
+        "workbench/src/features/console/thread/**",
+        "workbench/tests/console/composer/**",
+        "workbench/tests/console/thread/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "tracker-integration",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-j",
+        "lane-s"
+      ],
+      "parallel_group": 7
+    },
+    {
+      "lane_id": "lane-u",
+      "wp_ids": [
+        "WP21"
+      ],
+      "write_scope": [
+        "workbench/e2e/approvals.spec.ts",
+        "workbench/scripts/shoot_approvals.py",
+        "workbench/src/features/console/approval/**",
+        "workbench/tests/console/approval/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-d",
+        "lane-o",
+        "lane-p",
+        "lane-r",
+        "lane-s"
+      ],
+      "parallel_group": 8
+    },
+    {
+      "lane_id": "lane-w",
+      "wp_ids": [
+        "WP23"
+      ],
+      "write_scope": [
+        "semantica/workbench/agent/intent.py",
+        "semantica/workbench/agent/judgment.py",
+        "semantica/workbench/agent/term_suggest.py",
+        "semantica/workbench/kernel/decision.py",
+        "semantica/workbench/repositories/judgments.py",
+        "semantica/workbench/routes/decisions.py",
+        "semantica/workbench/services/judgment.py",
+        "tests/workbench/agent/test_decision_eval.py",
+        "tests/workbench/agent/test_intent.py",
+        "tests/workbench/agent/test_judgment.py",
+        "tests/workbench/agent/test_term_suggest.py",
+        "tests/workbench/kernel/test_decision_client.py",
+        "tests/workbench/routes/test_decisions.py",
+        "workbench/e2e/term-suggest.spec.ts",
+        "workbench/src/features/console/judgment/**",
+        "workbench/src/features/suggestions/**",
+        "workbench/tests/console/judgment/**",
+        "workbench/tests/suggestions/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-m",
+        "lane-n",
+        "lane-r",
+        "lane-s",
+        "lane-t"
+      ],
+      "parallel_group": 8
+    },
+    {
+      "lane_id": "lane-v",
+      "wp_ids": [
+        "WP22"
+      ],
+      "write_scope": [
+        "semantica/workbench/routes/queue.py",
+        "semantica/workbench/services/queue.py",
+        "tests/workbench/routes/test_queue.py",
+        "tests/workbench/services/test_queue_service.py",
+        "workbench/e2e/console.spec.ts",
+        "workbench/src/features/console/evidence/**",
+        "workbench/src/features/console/failure/**",
+        "workbench/src/features/console/plan/**",
+        "workbench/src/features/console/queue/**",
+        "workbench/src/features/console/runview/**",
+        "workbench/src/features/inpage/runstrip/**",
+        "workbench/tests/console/evidence/**",
+        "workbench/tests/console/failure/**",
+        "workbench/tests/console/plan/**",
+        "workbench/tests/console/queue/**",
+        "workbench/tests/console/runview/**",
+        "workbench/tests/inpage/runstrip/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "app-shell",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-k",
+        "lane-r",
+        "lane-s",
+        "lane-t",
+        "lane-u"
+      ],
+      "parallel_group": 9
+    },
+    {
+      "lane_id": "lane-z",
+      "wp_ids": [
+        "WP26"
+      ],
+      "write_scope": [
+        "semantica/workbench/a2ui/cards/ImportCensus.json",
+        "semantica/workbench/routes/audit.py",
+        "semantica/workbench/services/audit.py",
+        "tests/workbench/routes/test_audit.py",
+        "tests/workbench/services/test_audit_report_service.py",
+        "workbench/e2e/existing-ontology.spec.ts",
+        "workbench/src/features/audit/**",
+        "workbench/src/features/quality/capability/**",
+        "workbench/src/features/quality/census/**",
+        "workbench/src/features/quality/shacl/**",
+        "workbench/tests/audit/**",
+        "workbench/tests/quality/capability/**",
+        "workbench/tests/quality/census/**",
+        "workbench/tests/quality/shacl/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-n",
+        "lane-w",
+        "lane-y"
+      ],
+      "parallel_group": 9
+    },
+    {
+      "lane_id": "lane-{",
+      "wp_ids": [
+        "WP27"
+      ],
+      "write_scope": [
+        "semantica/workbench/kernel/grow.py",
+        "semantica/workbench/routes/growth.py",
+        "semantica/workbench/routes/versions.py",
+        "semantica/workbench/services/growth.py",
+        "semantica/workbench/services/versioning.py",
+        "tests/workbench/kernel/test_grow.py",
+        "tests/workbench/routes/test_growth.py",
+        "tests/workbench/routes/test_versions.py",
+        "tests/workbench/services/test_growth_service.py",
+        "tests/workbench/services/test_versioning_service.py",
+        "workbench/e2e/versions.spec.ts",
+        "workbench/src/features/versions/compare/**",
+        "workbench/src/features/versions/growth/**",
+        "workbench/src/features/versions/migrate/**",
+        "workbench/tests/versions/compare/**",
+        "workbench/tests/versions/growth/**",
+        "workbench/tests/versions/migrate/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-n",
+        "lane-w"
+      ],
+      "parallel_group": 9
+    },
+    {
+      "lane_id": "lane-x",
+      "wp_ids": [
+        "WP24"
+      ],
+      "write_scope": [
+        "semantica/workbench/repositories/view_states.py",
+        "semantica/workbench/routes/inpage.py",
+        "semantica/workbench/services/inpage.py",
+        "semantica/workbench/services/view_state.py",
+        "tests/workbench/routes/test_inpage.py",
+        "tests/workbench/services/test_inpage_service.py",
+        "tests/workbench/services/test_view_state_service.py",
+        "workbench/e2e/inpage.spec.ts",
+        "workbench/src/features/inpage/ask/**",
+        "workbench/src/features/inpage/entry/**",
+        "workbench/src/features/inpage/filter/**",
+        "workbench/src/features/inpage/inpage.css",
+        "workbench/src/features/inpage/source/**",
+        "workbench/tests/inpage/ask/**",
+        "workbench/tests/inpage/entry/**",
+        "workbench/tests/inpage/filter/**",
+        "workbench/tests/inpage/source/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-n",
+        "lane-s",
+        "lane-v"
+      ],
+      "parallel_group": 10
+    },
+    {
+      "lane_id": "lane-|",
+      "wp_ids": [
+        "WP28"
+      ],
+      "write_scope": [
+        "semantica/workbench/repositories/delegations.py",
+        "semantica/workbench/routes/governance.py",
+        "semantica/workbench/services/delegation.py",
+        "semantica/workbench/services/permissions.py",
+        "tests/workbench/routes/test_governance.py",
+        "tests/workbench/services/test_delegation_service.py",
+        "tests/workbench/services/test_permissions_service.py",
+        "workbench/e2e/governance.spec.ts",
+        "workbench/src/features/console/credentials/**",
+        "workbench/src/features/governance/**",
+        "workbench/tests/console/credentials/**",
+        "workbench/tests/governance/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-q",
+        "lane-u",
+        "lane-v"
+      ],
+      "parallel_group": 10
+    },
+    {
+      "lane_id": "lane-~",
+      "wp_ids": [
+        "WP30"
+      ],
+      "write_scope": [
+        "semantica/workbench/db/migrations/030_templates_summary.sql",
+        "semantica/workbench/routes/findings.py",
+        "semantica/workbench/routes/summary.py",
+        "semantica/workbench/routes/templates.py",
+        "semantica/workbench/services/findings.py",
+        "semantica/workbench/services/summary.py",
+        "semantica/workbench/services/templates.py",
+        "tests/workbench/routes/test_findings.py",
+        "tests/workbench/routes/test_summary.py",
+        "tests/workbench/routes/test_templates.py",
+        "tests/workbench/services/test_findings_service.py",
+        "tests/workbench/services/test_summary_service.py",
+        "tests/workbench/services/test_templates_service.py",
+        "workbench/e2e/summary.spec.ts",
+        "workbench/src/features/console/summary/**",
+        "workbench/src/features/console/templates/**",
+        "workbench/src/features/inpage/finding/**",
+        "workbench/tests/console/summary/**",
+        "workbench/tests/console/templates/**",
+        "workbench/tests/inpage/finding/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-s",
+        "lane-v"
+      ],
+      "parallel_group": 10
+    },
+    {
+      "lane_id": "lane-\u007f",
+      "wp_ids": [
+        "WP31"
+      ],
+      "write_scope": [
+        "semantica/workbench/a2ui/cards/AuditReport.json",
+        "semantica/workbench/agent/dual_model.py",
+        "semantica/workbench/db/migrations/031_dual_model.sql",
+        "semantica/workbench/kernel/text_generate.py",
+        "semantica/workbench/routes/text_generation.py",
+        "semantica/workbench/services/text_generation.py",
+        "tests/workbench/agent/test_dual_model.py",
+        "tests/workbench/kernel/test_text_generate.py",
+        "tests/workbench/routes/test_text_generation.py",
+        "tests/workbench/services/test_text_generation_service.py",
+        "workbench/e2e/text-driven.spec.ts",
+        "workbench/src/features/generation/audit/**",
+        "workbench/src/features/generation/text/**",
+        "workbench/tests/generation/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-s",
+        "lane-z"
+      ],
+      "parallel_group": 10
+    },
+    {
+      "lane_id": "lane-\u0080",
+      "wp_ids": [
+        "WP32"
+      ],
+      "write_scope": [
+        "semantica/workbench/kernel/explorer_graph.py",
+        "semantica/workbench/mcp/**",
+        "semantica/workbench/routes/explorer.py",
+        "semantica/workbench/services/handoff.py",
+        "tests/workbench/routes/test_explorer.py",
+        "tests/workbench/services/test_handoff_service.py",
+        "tests/workbench/test_mcp_exit.py",
+        "workbench/e2e/handoff.spec.ts",
+        "workbench/src/features/explorer-link/**",
+        "workbench/src/features/mcp/**",
+        "workbench/tests/handoff/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-o",
+        "lane-z"
+      ],
+      "parallel_group": 10
+    },
+    {
+      "lane_id": "lane-\u0081",
+      "wp_ids": [
+        "WP33"
+      ],
+      "write_scope": [
+        "tests/workbench/acceptance/**",
+        "workbench/e2e/acceptance.spec.ts",
+        "workbench/tests/acceptance/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-{",
+        "lane-|",
+        "lane-}",
+        "lane-~",
+        "lane-\u007f",
+        "lane-\u0080"
+      ],
+      "parallel_group": 11
+    }
+  ],
+  "computed_at": "2026-11-29T14:39:27.164860+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": [],
+  "planning_commit_sha": "6d6dbfdc33e336d3ad576743b895ee6dd4667784"
+}

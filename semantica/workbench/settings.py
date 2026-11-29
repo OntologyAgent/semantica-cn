@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -46,6 +47,12 @@ DEFAULT_PORT = 8765
 DEFAULT_DECISION_URL = "http://127.0.0.1:8090"
 DEFAULT_CURRENCY = "CNY"
 
+#: How to build the frontend when it is missing (shared by the CLI and /api responses).
+BUILD_INSTRUCTIONS = (
+    "cd workbench && npm ci && npm run build",
+    "产物写入 semantica/workbench/static/；重新启动 semantica-workbench 即可访问页面。",
+)
+
 
 class SettingsError(ValueError):
     """A setting is missing, malformed or unsafe to use."""
@@ -69,9 +76,16 @@ class Settings:
     chat_model: Mapping[str, str] = field(default_factory=dict)
     open_browser: bool = True
 
-    @property
-    def workspace_file(self) -> Path:
-        return self.root / WORKSPACE_FILE
+    def __post_init__(self) -> None:
+        # Frozen on the outside too: the mapping fields are made read-only proxies.
+        object.__setattr__(
+            self,
+            "pricing",
+            MappingProxyType(
+                {k: MappingProxyType(dict(v)) for k, v in self.pricing.items()}
+            ),
+        )
+        object.__setattr__(self, "chat_model", MappingProxyType(dict(self.chat_model)))
 
     @property
     def source_roots(self) -> tuple[Path, ...]:
@@ -86,7 +100,11 @@ class Settings:
             return self.host.strip().lower() == "localhost"
 
     def require_loopback(self) -> None:
-        """Refuse anything but a loopback bind (spec C-007: local only)."""
+        """Refuse anything but a loopback bind (spec C-007: local only).
+
+        Raises:
+            SettingsError: When ``host`` is not a loopback address or ``localhost``.
+        """
         if not self.is_loopback:
             raise SettingsError(
                 f"监听地址 {self.host!r} 不是回环地址：工作台只允许本机访问，"
@@ -103,8 +121,13 @@ def _unknown_env_vars(env: Mapping[str, str]) -> list[str]:
     return sorted(k for k in env if k.startswith(ENV_PREFIX) and k not in ENV_VARS)
 
 
+def workspace_file(root: Path) -> Path:
+    return root / WORKSPACE_FILE
+
+
 def _root(env: Mapping[str, str], overrides: Mapping[str, Any]) -> Path:
-    raw = overrides.get("root", env.get(ROOT_ENV))
+    # CLI flags arrive as None when unused; only a real value outranks the env.
+    raw = overrides.get("root") or env.get(ROOT_ENV)
     if raw is None or raw == "":
         return DEFAULT_ROOT.expanduser()
     return Path(raw).expanduser()
@@ -224,9 +247,14 @@ def load_settings(
 ) -> Settings:
     """Resolve settings from ``env`` (default ``os.environ``) plus CLI ``overrides``.
 
+    Precedence: overrides > environment > ``<workspace>/workspace.yaml`` > defaults.
+
     Args:
         env: Environment to read; ``None`` means the process environment.
         overrides: Values given on the command line. ``None`` entries are ignored.
+
+    Returns:
+        The resolved settings.
 
     Raises:
         SettingsError: On unknown keys, malformed values or unsafe settings.
@@ -244,7 +272,7 @@ def load_settings(
 
     root = _root(env, overrides)
     values: dict[str, Any] = {}
-    values.update(_read_workspace_file(root / WORKSPACE_FILE))
+    values.update(_read_workspace_file(workspace_file(root)))
     values.update(_from_env(env))
     values.update({k: v for k, v in overrides.items() if v is not None})
 

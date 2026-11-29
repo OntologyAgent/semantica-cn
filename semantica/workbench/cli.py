@@ -14,26 +14,39 @@ from typing import Any
 
 import click
 
-from semantica.workbench.settings import SettingsError, load_settings
+from semantica.workbench.settings import (
+    BUILD_INSTRUCTIONS,
+    SettingsError,
+    load_settings,
+)
 
 INSTALL_HINT = (
     'pip install "semantica-cn[workbench]"'
     '   # 开发环境：uv pip install -e ".[workbench]"'
 )
-BUILD_HINT = (
-    "未找到前端产物：服务以仅接口模式启动（/api/* 可用，页面路径返回 503）。构建前端：\n"
-    "  cd workbench && npm ci && npm run build   # 产物写入 semantica/workbench/static/\n"
-    "  然后重新启动即可访问页面。"
+_MISSING_FRONTEND = (
+    "未找到前端产物：服务以仅接口模式启动（/api/* 可用，页面路径返回 503）。构建前端："
 )
+BUILD_HINT = "\n".join(
+    [_MISSING_FRONTEND, *(f"  {step}" for step in BUILD_INSTRUCTIONS)]
+)
+
+_WEB_MODULES = frozenset({"fastapi", "starlette", "uvicorn"})
 
 
 def web_stack() -> tuple[Any, Any] | None:
-    """Return ``(fastapi, uvicorn)``, or ``None`` when the extra is not installed."""
+    """Return ``(fastapi, uvicorn)``, or ``None`` when the extra is not installed.
+
+    Only a missing web package means "extra not installed"; any other import
+    error inside an installed package is real and must surface.
+    """
     try:
         import fastapi
         import uvicorn
-    except ImportError:
-        return None
+    except ModuleNotFoundError as exc:
+        if (exc.name or "").split(".")[0] in _WEB_MODULES:
+            return None
+        raise
     return fastapi, uvicorn
 
 
@@ -78,16 +91,24 @@ def main(
 
     from semantica.workbench.app import create_app, frontend_available
 
-    if not frontend_available():
+    has_frontend = frontend_available()
+    if not has_frontend:
         click.echo(BUILD_HINT, err=True)
     app = create_app(settings)
-    if settings.open_browser:
+    if settings.open_browser and has_frontend:
+        # Nothing to open in API-only mode.
         url = settings.base_url
         # Give the server a moment to bind before the browser asks for the page.
         opener = threading.Timer(1.0, webbrowser.open, args=(url,))
         opener.daemon = True
         opener.start()
-    uvicorn.run(app, host=settings.host, port=settings.port, log_level="info")
+    uvicorn.run(
+        app,
+        host=settings.host,
+        port=settings.port,
+        log_level="info",
+        proxy_headers=False,  # local-only tool: there is no trusted proxy
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover

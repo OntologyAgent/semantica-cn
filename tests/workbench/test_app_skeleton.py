@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import sys
 import threading
 from collections.abc import Callable
@@ -16,6 +17,7 @@ import pytest
 from click.testing import CliRunner
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 pytest.importorskip("fastapi")
 
@@ -38,6 +40,60 @@ def _json(response: object) -> dict:
     return response.json()  # type: ignore[attr-defined,no-any-return]
 
 
+def _asgi_call(
+    app: ASGIApp,
+    headers: list[tuple[bytes, bytes]],
+    *,
+    scope_type: str = "http",
+    method: str = "GET",
+    path: str = "/api/health",
+) -> list[Message]:
+    """Drive the ASGI app directly (fresh event loop); returns what the app sent."""
+    sent: list[Message] = []
+
+    async def call() -> None:
+        async def receive() -> Message:
+            return (
+                {"type": "websocket.connect"}
+                if scope_type == "websocket"
+                else {"type": "http.request", "body": b"", "more_body": False}
+            )
+
+        async def send(message: Message) -> None:
+            sent.append(message)
+
+        scope: Scope = {
+            "type": scope_type,
+            "http_version": "1.1",
+            "scheme": "http",
+            "path": path,
+            "raw_path": path.encode(),
+            "query_string": b"",
+            "root_path": "",
+            "headers": headers,
+            "client": ("127.0.0.1", 50000),
+            "server": ("127.0.0.1", 8765),
+        }
+        if scope_type == "http":
+            scope["method"] = method
+        else:
+            scope["subprotocols"] = []
+        await app(scope, receive, send)
+
+    asyncio.run(call())
+    return sent
+
+
+def _http(app: ASGIApp, headers: list[tuple[bytes, bytes]], **kwargs: object) -> dict:
+    sent = _asgi_call(app, headers, **kwargs)  # type: ignore[arg-type]
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    body = b"".join(
+        m.get("body", b"") for m in sent if m["type"] == "http.response.body"
+    )
+    headers_out = {k.decode().lower(): v.decode() for k, v in start["headers"]}
+    return {"status": start["status"], "headers": headers_out, "json": json.loads(body)}
+
+
 # --------------------------------------------------------------------- health / pages
 def test_health_works_without_frontend_and_without_later_packages(
     client: TestClient,
@@ -58,23 +114,32 @@ def test_pages_answer_503_with_build_instructions_in_api_only_mode(
 ) -> None:
     response = client.get("/projects/123")
     assert response.status_code == 503
+    assert response.headers["content-type"] == "application/json; charset=utf-8"
     error = _json(response)["error"]
     assert error["code"] == "FRONTEND_NOT_BUILT"
     assert "npm run build" in " ".join(error["details"]["build"])
     assert client.get("/api/health").status_code == 200, "/api/* keeps working"
-    assert client.get("/api/nope").status_code == 404
+
+
+#: Pinned on purpose (not imported): a loosened policy must fail here, not follow it.
+PINNED_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; "
+    "form-action 'self'; frame-ancestors 'none'"
+)
 
 
 def test_every_response_carries_the_content_security_policy(client: TestClient) -> None:
+    assert CONTENT_SECURITY_POLICY == PINNED_CSP
+    assert "unsafe-inline" not in PINNED_CSP and "unsafe-eval" not in PINNED_CSP
     for path in ("/api/health", "/"):
         response = client.get(path)
-        assert response.headers["content-security-policy"] == CONTENT_SECURITY_POLICY
+        assert response.headers["content-security-policy"] == PINNED_CSP
         assert response.headers["x-content-type-options"] == "nosniff"
-    assert "default-src 'self'" in CONTENT_SECURITY_POLICY
-    assert (
-        "http://" not in CONTENT_SECURITY_POLICY
-        and "https://" not in CONTENT_SECURITY_POLICY
-    )
+    rejected = client.get("/api/health", headers={"Host": "evil.example"})
+    assert rejected.status_code == 403
+    assert rejected.headers["content-security-policy"] == PINNED_CSP
+    assert rejected.headers["x-content-type-options"] == "nosniff"
 
 
 def test_frontend_mode_serves_pages_and_keeps_api_routes(
@@ -86,28 +151,93 @@ def test_frontend_mode_serves_pages_and_keeps_api_routes(
         "<!doctype html><title>workbench</title>", encoding="utf-8"
     )
     (frontend / "assets" / "app.js").write_text("console.log('ok')", encoding="utf-8")
+    (frontend / "favicon.ico").write_bytes(b"\x00\x00\x01\x00")
     client = client_factory(frontend_dir=frontend)
     with client:
         index = client.get("/")
         assert index.status_code == 200 and "workbench" in index.text
-        assert index.headers["content-security-policy"] == CONTENT_SECURITY_POLICY
+        assert index.headers["content-security-policy"] == PINNED_CSP
         assert client.get("/assets/app.js").status_code == 200
+        favicon = client.get("/favicon.ico")
+        assert favicon.status_code == 200 and favicon.content[:4] == b"\x00\x00\x01\x00"
         deep_link = client.get("/runs/01JABC/step/3")
         assert deep_link.status_code == 200 and "workbench" in deep_link.text
+        traversal = client.get("/assets/..%2F..%2Fetc/passwd")
+        assert "root:" not in traversal.text
         assert _json(client.get("/api/health"))["frontend_present"] is True
+        missing = client.get("/assets/missing.js")
+        assert missing.status_code == 404 and "error" in _json(missing)
         assert (
             client.get("/api/nope").status_code == 404
-        ), "API 404s must not fall through to the SPA shell"
+        ), "no SPA fall-through for /api"
 
 
 # --------------------------------------------------------------------------- local only
 @pytest.mark.parametrize(
-    "host", ["testserver", "example.com", "192.168.1.10", "127.0.0.1.evil.com", ""]
+    "host",
+    [
+        "testserver",
+        "example.com",
+        "192.168.1.10",
+        "127.0.0.1.evil.com",
+        "127.0.0.1@evil.com",
+        "localhost:8765@evil.com",
+        "localhost.",
+        "127.1",
+        "0177.0.0.1",
+        "2130706433",
+        "0x7f000001",
+        "[::]",
+        "0.0.0.0",
+        "",
+    ],
 )
 def test_non_local_host_header_is_rejected(client: TestClient, host: str) -> None:
     response = client.get("/api/health", headers={"Host": host})
     assert response.status_code == 403
     assert _json(response)["error"]["code"] == "HOST_NOT_ALLOWED"
+    assert response.headers["content-security-policy"] == PINNED_CSP
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "[::1]:8765:evil",
+        "[::1]evil",
+        "[::1]:8765@evil.com",
+        "[::1",
+        "127.0.0.1 :8765",
+        "127.0.0.1:8765 ",
+        " 127.0.0.1:8765",
+        "127.0.0.1:",
+        "::1",  # IPv6 literals must be bracketed in a Host header
+    ],
+)
+def test_malformed_host_headers_are_rejected(client: TestClient, host: str) -> None:
+    assert client.get("/api/health", headers={"Host": host}).status_code == 403
+
+
+def test_duplicate_host_headers_are_rejected(settings: Settings) -> None:
+    app = create_app(settings)
+    dup = _http(
+        app,
+        [
+            (b"host", b"127.0.0.1:8765"),
+            (b"host", b"evil.example"),
+        ],
+    )
+    assert dup["status"] == 403 and dup["json"]["error"]["code"] == "HOST_NOT_ALLOWED"
+    single = _http(app, [(b"host", b"127.0.0.1:8765")])
+    assert single["status"] == 200
+    duplicated_origin = _http(
+        app,
+        [
+            (b"host", b"127.0.0.1:8765"),
+            (b"origin", b"http://127.0.0.1:8765"),
+            (b"origin", b"http://evil.example"),
+        ],
+    )
+    assert duplicated_origin["json"]["error"]["code"] == "ORIGIN_NOT_ALLOWED"
 
 
 @pytest.mark.parametrize(
@@ -127,7 +257,14 @@ def test_same_origin_and_loopback_hosts_pass(client: TestClient) -> None:
         ).status_code
         == 200
     )
-    for host in ("127.0.0.1:8765", "localhost:8765", "[::1]:8765", "127.5.4.3:9000"):
+    long_loopback = "[0:0:0:0:0:0:0:1]:8765"  # same address as [::1]
+    for host in (
+        "127.0.0.1:8765",
+        "localhost:8765",
+        "[::1]:8765",
+        long_loopback,
+        "127.5.4.3:9000",
+    ):
         assert (
             client.get("/api/health", headers={"Host": host}).status_code == 200
         ), host
@@ -136,30 +273,60 @@ def test_same_origin_and_loopback_hosts_pass(client: TestClient) -> None:
 def test_host_and_origin_helpers() -> None:
     assert split_host("127.0.0.1:8765") == ("127.0.0.1", "8765")
     assert split_host("[::1]:8765") == ("::1", "8765")
+    assert split_host("[::1]") == ("::1", None)
     assert split_host("localhost") == ("localhost", None)
-    assert (
-        is_loopback_host("::1")
-        and is_loopback_host("localhost")
-        and is_loopback_host("127.9.9.9")
-    )
+    assert split_host("LOCALHOST:8765") == ("localhost", "8765")
+    for malformed in (
+        "[::1]:8765:evil",
+        "[::1]evil",
+        "[::1",
+        "127.0.0.1 :8765",
+        "a@b",
+        "",
+    ):
+        assert split_host(malformed) == ("", None), malformed
+    assert is_loopback_host("::1") and is_loopback_host("localhost")
+    assert is_loopback_host("127.9.9.9")
     assert not is_loopback_host("example.com") and not is_loopback_host("0.0.0.0")
     assert origin_allowed("http://127.0.0.1:8765", "127.0.0.1:8765", "http")
     assert not origin_allowed("http://127.0.0.1:8765", "127.0.0.1:8766", "http")
     assert not origin_allowed("http://127.0.0.1:8765", "127.0.0.1:8765", "https")
-    assert not origin_allowed("file://x", "x", "http") and not origin_allowed(
-        "garbage", "x", "http"
-    )
+    assert not origin_allowed("file://x", "x", "http")
+    assert not origin_allowed("garbage", "x", "http")
 
 
-def test_middleware_passes_non_http_scopes_through() -> None:
+def test_framework_404_and_405_use_the_error_envelope(client: TestClient) -> None:
+    not_found = client.get("/api/nope")
+    assert not_found.status_code == 404
+    assert _json(not_found) == {
+        "error": {"code": "NOT_FOUND", "message": "Not Found", "details": None}
+    }
+    assert not_found.headers["content-type"] == "application/json; charset=utf-8"
+    method = client.post("/api/health")
+    assert method.status_code == 405
+    assert _json(method)["error"]["code"] == "METHOD_NOT_ALLOWED"
+    assert "allow" in method.headers
+
+
+def test_middleware_rejects_websockets_from_other_hosts(settings: Settings) -> None:
     seen: list[str] = []
 
-    async def app(scope: dict, receive: object, send: object) -> None:
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
         seen.append(scope["type"])
 
-    scope = {"type": "websocket", "headers": []}
-    asyncio.run(LocalOnlyMiddleware(app)(scope, None, None))  # type: ignore[arg-type]
+    guarded = LocalOnlyMiddleware(app)
+    sent = _asgi_call(guarded, [(b"host", b"evil.example")], scope_type="websocket")
+    assert sent == [{"type": "websocket.close", "code": 1008}] and seen == []
+    sent = _asgi_call(
+        guarded,
+        [(b"host", b"127.0.0.1:8765"), (b"origin", b"http://evil.example")],
+        scope_type="websocket",
+    )
+    assert sent == [{"type": "websocket.close", "code": 1008}] and seen == []
+    _asgi_call(guarded, [(b"host", b"127.0.0.1:8765")], scope_type="websocket")
     assert seen == ["websocket"]
+    asyncio.run(guarded({"type": "lifespan"}, None, None))  # type: ignore[arg-type]
+    assert seen == ["websocket", "lifespan"], "lifespan is not a client connection"
 
 
 # --------------------------------------------------------------------------- errors
@@ -263,6 +430,77 @@ class _Ok(BaseHTTPRequestHandler):
         return
 
 
+class _Redirect(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:  # noqa: N802
+        self.send_response(302)
+        self.send_header("Location", f"http://127.0.0.1:{TARGET[0]}/health")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        return
+
+
+TARGET = [0]
+
+
+def _serve(handler: type[BaseHTTPRequestHandler]) -> HTTPServer:
+    server = HTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_probe_survives_garbage_and_redirects(settings: Settings) -> None:
+    import socket
+
+    # A port that answers with something that is not HTTP.
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+
+    def reply_garbage() -> None:
+        conn, _ = listener.accept()
+        conn.recv(1024)
+        conn.sendall(b"not http at all\n")
+        conn.close()
+
+    threading.Thread(target=reply_garbage, daemon=True).start()
+    try:
+        garbage_url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        assert probe_decision_model(garbage_url) is False
+    finally:
+        listener.close()
+
+    # A redirect to another port must not be followed.
+    target = _serve(_Ok)
+    redirector = _serve(_Redirect)
+    TARGET[0] = target.server_port
+    try:
+        assert (
+            probe_decision_model(f"http://127.0.0.1:{redirector.server_port}") is False
+        )
+    finally:
+        redirector.shutdown()
+        target.shutdown()
+
+
+def test_shutdown_hooks_run_for_delivered_modules(
+    settings: Settings,
+    client_factory: Callable[..., TestClient],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    fake_db = ModuleType("semantica.workbench.db.connection")
+    setattr(fake_db, "open_workspace", lambda cfg: calls.append("open"))
+    setattr(fake_db, "close_workspace", lambda cfg: calls.append("close"))
+    monkeypatch.setitem(
+        sys.modules, "semantica.workbench.db", ModuleType("semantica.workbench.db")
+    )
+    monkeypatch.setitem(sys.modules, "semantica.workbench.db.connection", fake_db)
+    with client_factory(settings):
+        assert calls == ["open"]
+    assert calls == ["open", "close"]
+
+
 def test_decision_model_probe_only_trusts_a_healthy_endpoint(
     settings: Settings, client_factory: Callable[..., TestClient]
 ) -> None:
@@ -294,3 +532,22 @@ def test_cli_reports_api_only_mode_and_serves(
     assert result.exit_code == 0, result.output
     assert cli.BUILD_HINT.splitlines()[0] in result.output
     assert events[-1] == "served", "uvicorn.run must be called with the app"
+    assert not any(
+        e.startswith("opened") for e in events
+    ), "nothing to open without pages"
+
+
+def test_cli_passes_hardening_options_to_the_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from semantica.workbench import cli
+
+    seen: list[dict] = []
+    fake_uvicorn = SimpleNamespace(run=lambda app, **kw: seen.append(kw))
+    monkeypatch.setattr(cli, "web_stack", lambda: (object(), fake_uvicorn))
+    result = CliRunner().invoke(
+        cli.main, ["--workspace", str(tmp_path), "--no-browser"]
+    )
+    assert result.exit_code == 0, result.output
+    assert seen[-1]["proxy_headers"] is False
+    assert seen[-1]["host"] == "127.0.0.1"

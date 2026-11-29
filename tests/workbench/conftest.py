@@ -1,18 +1,44 @@
-"""Shared fixtures for workbench tests.
+"""Shared fixtures and helpers for workbench tests.
 
-Tests never touch the developer's real ``~/.semantica/workbench``: every test
-gets a throw-away workspace under ``tmp_path`` and settings built explicitly.
+Tests never touch the developer's real ``~/.semantica/workbench``: the
+``SEMANTICA_WORKBENCH_*`` variables are wiped for every test, and every test
+gets a throw-away workspace under ``tmp_path`` with settings built explicitly.
+
+Subprocess helpers (``child_env`` / ``start_child`` / ``wait_for_line``) exist
+for the restart tests of later work packages: a child announces that it reached
+an injection point by printing a known line, then the parent kills it.
 """
 
 from __future__ import annotations
 
+import os
 import socket
-from collections.abc import Callable
+import subprocess
+import sys
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
-from semantica.workbench.settings import Settings
+from semantica.workbench.settings import ENV_PREFIX, Settings
+
+if TYPE_CHECKING:  # pragma: no cover
+    from fastapi.testclient import TestClient
+
+#: Skipping (not failing) keeps the rest of the suite runnable without the extra.
+testclient = pytest.importorskip("fastapi.testclient")
+
+# tests/workbench/<this file> -> workbench -> tests -> repository root
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(autouse=True)
+def isolated_workbench_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No ``SEMANTICA_WORKBENCH_*`` leaks in from the developer's shell."""
+    for name in list(os.environ):
+        if name.startswith(ENV_PREFIX):
+            monkeypatch.delenv(name)
 
 
 def closed_port() -> int:
@@ -34,38 +60,80 @@ def make_settings(root: Path, **overrides: object) -> Settings:
 
 @pytest.fixture
 def workspace_root(tmp_path: Path) -> Path:
-    root = tmp_path / "workspace"
-    root.mkdir()
-    return root
+    return tmp_path / "workspace"
 
 
 @pytest.fixture
 def settings(workspace_root: Path) -> Settings:
+    workspace_root.mkdir(exist_ok=True)
     return make_settings(workspace_root)
 
 
 @pytest.fixture
-def client_factory(settings: Settings) -> Callable[..., object]:
+def client_factory(settings: Settings) -> Callable[..., TestClient]:
     """Build a TestClient against the real ``create_app`` on a loopback base URL."""
-    testclient = pytest.importorskip("fastapi.testclient")
-
     from semantica.workbench.app import create_app
 
     def factory(
         app_settings: Settings | None = None,
         *,
-        client_kwargs: dict[str, object] | None = None,
+        client_kwargs: Mapping[str, object] | None = None,
         frontend_dir: Path | None = None,
-    ) -> object:
+    ) -> TestClient:
         """``frontend_dir`` goes to ``create_app``; ``client_kwargs`` to the client."""
         app = create_app(app_settings or settings, frontend_dir=frontend_dir)
         return testclient.TestClient(
-            app, base_url="http://127.0.0.1:8765", **(client_kwargs or {})
+            app, base_url="http://127.0.0.1:8765", **dict(client_kwargs or {})
         )
 
     return factory
 
 
 @pytest.fixture
-def client(client_factory: Callable[..., object]) -> object:
+def client(client_factory: Callable[..., TestClient]) -> TestClient:
     return client_factory()
+
+
+# ----------------------------------------------------------------- subprocess helpers
+def child_env(**extra: str) -> dict[str, str]:
+    """Child environment: isolated like the tests, repo on ``PYTHONPATH``."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(ENV_PREFIX)}
+    env["PYTHONPATH"] = str(REPO_ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+    env.update(extra)
+    return env
+
+
+def start_child(script: str, *args: str) -> subprocess.Popen[str]:
+    """Run ``python -c script args`` with stdout/stderr captured as text pipes."""
+    return subprocess.Popen(
+        [sys.executable, "-c", script, *args],
+        cwd=REPO_ROOT,
+        env=child_env(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def wait_for_line(
+    proc: subprocess.Popen[str], needle: str, timeout: float = 60.0
+) -> str:
+    """Return the first stdout line containing ``needle``; fail loudly otherwise."""
+    import threading
+
+    found: list[str] = []
+
+    def reader() -> None:
+        for line in proc.stdout:  # type: ignore[union-attr]
+            if needle in line:
+                found.append(line)
+                return
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+    thread.join(timeout)
+    if not found:
+        proc.kill()
+        rest = proc.stderr.read() if proc.stderr else ""
+        raise AssertionError(f"child never printed {needle!r}; stderr:\n{rest[-2000:]}")
+    return found[0]

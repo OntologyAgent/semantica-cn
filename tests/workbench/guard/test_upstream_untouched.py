@@ -108,7 +108,11 @@ def test_empty_allow_list_makes_the_real_check_fail() -> None:
 
 @pytest.mark.parametrize(
     "path",
-    ["semantica/workbench/app.py", "workbench/src/main.tsx", "kitty-specs/x/y.md"],
+    [
+        "semantica/workbench/app.py",
+        "workbench/src/main.tsx",
+        "kitty-specs/ontology-workbench-01M8K940/x.md",
+    ],
 )
 def test_is_allowed_matches_directories_only_below_their_root(path: str) -> None:
     assert is_allowed(path, load_baseline()["allowlist"])  # type: ignore[arg-type]

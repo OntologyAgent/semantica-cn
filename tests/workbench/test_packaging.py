@@ -62,22 +62,21 @@ def _pinned_uv() -> str:
 
 
 def _builder() -> Callable[[Path, str, Path], None]:
-    """Return ``build(project_dir, kind, out_dir)`` for the available tool."""
+    """Return ``build(project_dir, kind, out_dir)`` for the tool this environment has.
+
+    ``python -m build`` when the ``build`` package is installed (CI), else ``uv build``.
+    """
     if importlib.util.find_spec("build") is not None:
         command = [shutil.which("python") or "python", "-m", "build"]
+        out_flag = "--outdir"
     else:
         uv = shutil.which("uv")
-        command = [uv] if uv else ["uvx", "--from", _pinned_uv(), "uv"]
-        command += ["build"]
-    command = [uv] if uv else ["uvx", "--from", _pinned_uv(), "uv"]
-    command += ["build"]
+        command = ([uv] if uv else ["uvx", "--from", _pinned_uv(), "uv"]) + ["build"]
+        out_flag = "--out-dir"
 
     def build(src: Path, kind: str, out: Path) -> None:
-        flag = (
-            "--outdir" if "-m" in command else "--out-dir"
-        )  # python -m build vs uv build
         result = subprocess.run(
-            [*command, kind, flag, str(out)],
+            [*command, kind, out_flag, str(out)],
             cwd=src,
             capture_output=True,
             text=True,

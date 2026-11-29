@@ -839,6 +839,15 @@ def test_guard_covers_cursors_comments_ctes_ddl_and_pragmas(
         "PRAGMA wal_checkpoint(TRUNCATE)",
         "PRAGMA optimize",
         "PRAGMA shrink_memory",
+        "PRAGMA incremental_vacuum",
+        "PRAGMA wal_flush",
+        "EXPLAIN PRAGMA foreign_keys = OFF",  # flag pragmas act at parse time
+        "EXPLAIN PRAGMA optimize",  # bare action pragmas through EXPLAIN too
+        "EXPLAIN QUERY PLAN PRAGMA wal_checkpoint",
+        "EXPLAIN QUERY PLAN PRAGMA ignore_check_constraints = ON",
+        "SELECT * FROM pragma_optimize()",  # acts through a table-valued function
+        "SELECT 1 FROM identities, pragma_wal_checkpoint() AS w",
+        "SELECT (SELECT count(*) FROM pragma_optimize())",
         "COMMIT",
         "ROLLBACK",
         "VACUUM",
@@ -852,7 +861,8 @@ def test_guard_covers_cursors_comments_ctes_ddl_and_pragmas(
             lambda statement, *a: conn.execute("SELECT 1").execute(statement),
             lambda statement, *a: conn.execute("SELECT 1").executemany(statement, []),
         ):
-            with pytest.raises(WriteOutsideTransaction, match="immediate transaction"):
+            # the text guard names the mistake; the authorizer is the backstop
+            with pytest.raises((WriteOutsideTransaction, sqlite3.DatabaseError)):
                 run(sql)
         assert not conn.in_transaction, sql
     with pytest.raises(WriteOutsideTransaction):
@@ -874,6 +884,12 @@ def test_guard_covers_cursors_comments_ctes_ddl_and_pragmas(
         "PRAGMA main.table_info( identities )",
         "PRAGMA foreign_key_check",
         "PRAGMA foreign_keys;",
+        "PRAGMA foreign_keys -- trailing comment",
+        'PRAGMA "foreign_keys"',
+        "PRAGMA table_list",
+        "SELECT * FROM pragma_table_info('identities')",
+        "SELECT * FROM pragma_user_version()",
+        "EXPLAIN SELECT 1",
     ):
         conn.execute(read).fetchall()  # refused statements raise; reads do not
     with immediate(conn):  # the same write is fine inside immediate()
@@ -883,13 +899,35 @@ def test_guard_covers_cursors_comments_ctes_ddl_and_pragmas(
         conn.execute("SELECT 1").execute(
             identity_row + values.replace("XXXXXXXXXXXXXXXXXXXXXXXX", "Z" * 24)
         )
-        for ending in ("COMMIT", "END", "ROLLBACK"):  # the context manager ends it
-            with pytest.raises(WriteOutsideTransaction, match="context manager"):
+        for ending in (  # the context manager ends it, in every spelling
+            "COMMIT",
+            "COMMIT;",
+            "commit;",
+            "END",
+            "COMMIT--",
+            "COMMIT-- x",
+            "COMMIT/* x */",
+            "ROLLBACK;",
+            "ROLLBACK/* c */",
+        ):
+            with pytest.raises(
+                (WriteOutsideTransaction, sqlite3.Error),
+                match="context manager|not authorized",
+            ):
                 conn.execute(ending)
+        for call in (conn.commit, conn.rollback):
             with pytest.raises(WriteOutsideTransaction, match="context manager"):
-                conn.commit()
-            with pytest.raises(WriteOutsideTransaction, match="context manager"):
-                conn.rollback()
+                call()
+        for weakening in (  # constraint checks cannot be switched off inside either
+            "PRAGMA ignore_check_constraints = ON",
+            "EXPLAIN PRAGMA ignore_check_constraints = ON",
+            "PRAGMA foreign_keys = OFF",
+        ):
+            with pytest.raises(
+                (WriteOutsideTransaction, sqlite3.Error),
+                match="immediate transaction|not authorized",
+            ):
+                conn.execute(weakening)
         assert conn.in_immediate and conn.in_transaction
     assert not conn.in_immediate and not conn.in_transaction
     assert conn.execute("SELECT COUNT(*) FROM identities").fetchone()[0] == 3
@@ -998,22 +1036,75 @@ def test_ulids_stay_monotonic_when_the_clock_steps_backwards(
     )
 
 
-def test_the_immediate_flag_never_outlives_its_transaction(
+def test_transaction_control_is_closed_even_through_the_base_class(
     conn: sqlite3.Connection,
 ) -> None:
-    """Only the context manager ends a transaction — but should something else
-    manage it (a raw base-class call), the flag goes with the transaction."""
+    """SQLite's authorizer refuses every BEGIN/COMMIT/ROLLBACK that the
+    context manager did not ask for, whichever Python path issues it."""
     _project(conn)
     repo = ProjectRepository(conn)
+    for opener in ("BEGIN DEFERRED", "BEGIN", "SAVEPOINT s"):
+        with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+            sqlite3.Connection.execute(conn, opener)
+        assert not conn.in_transaction and not conn.in_immediate
     with pytest.raises(RuntimeError):
         with immediate(conn):
             assert conn.in_immediate
-            sqlite3.Connection.commit(conn)  # the one way around our commit()
-            assert not conn.in_immediate and not conn.in_transaction
-            with pytest.raises(WriteOutsideTransaction):
-                conn.execute("UPDATE projects SET name = 'after the sneak'")
-            with pytest.raises(TransactionRequired):
-                repo.update_fields(PID, name="after the sneak", now=T1)
+            for ending in ("COMMIT;", "commit", "END TRANSACTION", "ROLLBACK"):
+                with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+                    sqlite3.Connection.execute(conn, ending)
+                assert conn.in_immediate and conn.in_transaction
+            with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+                sqlite3.Connection.commit(conn)
+            with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
+                sqlite3.Connection.rollback(conn)
+            assert conn.in_immediate and conn.in_transaction
             raise RuntimeError("the block ends")
-    assert not conn.in_transaction
+    assert not conn.in_transaction and not conn.in_immediate
     assert repo.get(PID).name == "示例项目"
+
+
+def test_a_plain_sqlite_connection_is_judged_by_in_transaction_alone(
+    workspace: Path,
+) -> None:
+    """``_require_tx`` trusts the flag only on our connections; a plain
+    ``sqlite3`` connection (not what the workbench opens) falls back to
+    ``in_transaction``, so a deferred BEGIN satisfies it there. Pinned so the
+    fallback is a documented choice, not an accident."""
+    _project(workspace.connect())
+    plain = sqlite3.connect(workspace.db_path, isolation_level=None)
+    plain.row_factory = sqlite3.Row
+    try:
+        repo = ProjectRepository(plain)
+        assert getattr(plain, "in_immediate", None) is None
+        with pytest.raises(TransactionRequired):
+            repo.update_fields(PID, name="no transaction", now=T1)
+        plain.execute("BEGIN DEFERRED")
+        repo.update_fields(
+            PID, name="deferred", now=T1
+        )  # accepted on a plain connection
+        plain.rollback()
+        assert repo.get(PID).name == "示例项目"
+    finally:
+        plain.close()
+
+
+def test_savepoints_are_allowed_inside_immediate(conn: sqlite3.Connection) -> None:
+    _project(conn)
+    with immediate(conn):
+        conn.execute("SAVEPOINT sp")
+        conn.execute("UPDATE projects SET name = 'in sp'")
+        conn.execute("ROLLBACK TO sp")  # a savepoint rollback, not the transaction's
+        assert conn.in_immediate and conn.in_transaction
+        conn.execute("RELEASE sp")
+    assert ProjectRepository(conn).get(PID).name == "示例项目"
+
+
+def test_a_closed_connection_inside_a_block_keeps_the_blocks_error(
+    conn: sqlite3.Connection,
+) -> None:
+    _project(conn)
+    with pytest.raises(RuntimeError, match="boom"):
+        with immediate(conn):
+            conn.close()
+            raise RuntimeError("boom")

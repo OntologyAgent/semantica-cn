@@ -572,7 +572,7 @@ def test_hash_columns_are_lowercase_hex(migrated: sqlite3.Connection) -> None:
             " VALUES (?, ?, ?, 'edited', 'k', 'a', '{}', '[]', 't', ?)",
             (_ulid("Z", 4), ids["PROJ"], "0123456789abcdef" * 4, T0),
         )
-    for bad_hash in ("z" * 64, "A" * 64):  # the other two hash columns
+    for bad_hash in ("z" * 64, "A" * 64, "a" * 63, "a" * 65, "g" * 64):  # other two
         with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
             with immediate(migrated):
                 migrated.execute(
@@ -1006,31 +1006,39 @@ def test_every_integer_column_rejects_non_numeric_text(
 
 
 def _range_checks() -> list[tuple[str, str, str, str]]:
-    """(table, column, below the minimum, the minimum) for every pinned range."""
+    """(table, column, a value below the minimum, the minimum) for every range CHECK.
+
+    Covers the four spellings the schema uses: a required integer with a
+    range, a nullable integer with a range, and a number in ``[0, 1]`` written
+    inline or as a table-level constraint.
+    """
     sql = (MIGRATIONS_DIR / INIT).read_text()
-    found = []
+    found: set[tuple[str, str, str, str]] = set()
+    integer_range = r"(?:>= (\d+)|BETWEEN (\d+) AND \d+)"
     for table in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", sql, re.S):
+        name, body = table.group(1), table.group(2)
+        patterns = (
+            rf"CHECK \(typeof\((\w+)\) = 'integer' AND \1 {integer_range}\)",
+            rf"CHECK \((\w+) IS NULL OR \(typeof\(\1\) = 'integer' AND \1"
+            rf" {integer_range}\)\)",
+        )
+        for pattern in patterns:
+            for col in re.finditer(pattern, body):
+                low = col.group(2) or col.group(3)
+                found.add((name, col.group(1), str(int(low) - 1), low))
         for col in re.finditer(
-            r"CHECK \(typeof\((\w+)\) = 'integer' AND \1 "
-            r"(?:>= (\d+)|BETWEEN (\d+) AND \d+)\)",
-            table.group(2),
-        ):
-            low = col.group(2) or col.group(3)
-            found.append((table.group(1), col.group(1), str(int(low) - 1), low))
-        for col in re.finditer(
-            r"(\w+)\s+(?:REAL|INTEGER)(?: NOT NULL)? CHECK \(\1 IS NULL OR "
-            r"\(typeof\(\1\) IN \('integer', 'real'\) "
+            r"CHECK \((\w+) IS NULL OR \(typeof\(\1\) IN \('integer', 'real'\)\s+"
             r"AND \1 >= 0\.0 AND \1 <= 1\.0\)\)",
-            table.group(2),
+            body,
         ):
-            found.append((table.group(1), col.group(1), "-0.5", "0.5"))
+            found.add((name, col.group(1), "-0.5", "0.5"))
         for col in re.finditer(
             r"(\w+)\s+(?:REAL|INTEGER) NOT NULL CHECK "
             r"\(typeof\(\1\) IN \('integer', 'real'\) AND \1 >= 0\.0 AND \1 <= 1\.0\)",
-            table.group(2),
+            body,
         ):
-            found.append((table.group(1), col.group(1), "1.5", "0.5"))
-    return found
+            found.add((name, col.group(1), "1.5", "0.5"))
+    return sorted(found)
 
 
 RANGES = _range_checks()
@@ -1038,7 +1046,7 @@ RANGES = _range_checks()
 
 def test_every_pinned_range_is_enforced(migrated: sqlite3.Connection) -> None:
     """Each ``>= n`` / ``BETWEEN`` / unit-interval check rejects a value outside it."""
-    assert len(RANGES) >= 28, len(RANGES)
+    assert len(RANGES) == 36, RANGES
     _minimal(migrated)
     project = migrated.execute("SELECT id FROM projects").fetchone()[0]
     with immediate(migrated):
@@ -1088,6 +1096,13 @@ def _identifier_columns() -> list[tuple[str, str]]:
         for col in re.finditer(
             r"(\w+)\s+TEXT[^,\n]*CHECK \(typeof\(\1\) = 'text'", table.group(2)
         )
+    ] + [  # nullable pointer columns guarded the same way
+        (table.group(1), col.group(1))
+        for table in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", sql, re.S)
+        for col in re.finditer(
+            r"(\w+)\s+TEXT CHECK \(\1 IS NULL OR \(typeof\(\1\) = 'text'",
+            table.group(2),
+        )
     ]
 
 
@@ -1118,8 +1133,8 @@ def test_real_valued_columns_reject_non_numbers(migrated: sqlite3.Connection) ->
 
 def test_identifiers_must_be_text(migrated: sqlite3.Connection) -> None:
     """A 26-byte BLOB has length 26 but is not an identifier."""
-    columns = _identifier_columns()
-    assert len(columns) == 24, columns
+    columns = sorted(set(_identifier_columns()))
+    assert len(columns) == 32, columns
     _minimal(migrated)
     blob = b"x'" + b"\x00" * 26 + b"'"
     for table, column in columns:
@@ -1141,4 +1156,78 @@ def test_identifiers_must_be_text(migrated: sqlite3.Connection) -> None:
                     f"INSERT INTO {table} ({', '.join(cols)})"
                     f" VALUES ({', '.join('?' * len(cols))})",
                     tuple(values[c] for c in cols),
+                )
+
+
+def _enum_and_boolean_checks() -> list[tuple[str, str, str]]:
+    """(table, column, a value outside the list) for every ``col IN (...)`` check."""
+    sql = (MIGRATIONS_DIR / INIT).read_text()
+    found = []
+    for table in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", sql, re.S):
+        for col in re.finditer(r"CHECK \((\w+) IN \(([^)]*)\)\)", table.group(2)):
+            allowed = [v.strip() for v in col.group(2).split(",")]
+            if allowed[0].isdigit():  # an integer list: the first gap after it
+                bad = str(max(int(v) for v in allowed) + 1)
+            else:
+                bad = "'__nope__'"
+            found.append((table.group(1), col.group(1), bad))
+    return sorted(set(found))
+
+
+def test_every_enum_and_boolean_check_is_enforced(migrated: sqlite3.Connection) -> None:
+    probes = _enum_and_boolean_checks()
+    assert len(probes) >= 40, probes
+    _minimal(migrated)
+    project = migrated.execute("SELECT id FROM projects").fetchone()[0]
+    with immediate(migrated):
+        migrated.execute(
+            "INSERT INTO event_counters (project_id, last_seq) VALUES (?, 1)",
+            (project,),
+        )
+        for trigger in _objects(migrated, "trigger"):
+            migrated.execute(f"DROP TRIGGER {trigger}")
+    for table, column, bad in probes:
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            with immediate(migrated):
+                migrated.execute(
+                    f"UPDATE {table} SET {column} = {bad} WHERE rowid ="
+                    f" (SELECT MIN(rowid) FROM {table})"
+                )
+
+
+def test_cross_column_and_format_checks(migrated: sqlite3.Connection) -> None:
+    ids = _minimal(migrated)
+    with immediate(migrated):
+        (
+            migrated.execute(
+                "UPDATE import_censuses SET modeled_triples = source_triples + 1 WHERE"
+                " snapshot_id = ?",
+                (ids["SNAP"],),
+            )
+            if False
+            else None
+        )
+    with pytest.raises(
+        sqlite3.IntegrityError, match="modeled_triples <= source_triples"
+    ):
+        with immediate(migrated):
+            migrated.execute(
+                "UPDATE import_censuses SET modeled_triples = source_triples + 1"
+                " WHERE snapshot_id = ?",
+                (ids["SNAP"],),
+            )
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+        with immediate(migrated):
+            migrated.execute(
+                "INSERT INTO budgets (project_id, period, limit_amount, currency,"
+                " updated_by,"
+                " updated_at) VALUES (?, '2026-1', NULL, 'CNY', ?, ?)",
+                (ids["PROJ"], ids["IDENT"], T0),
+            )
+    for bad_uri in ("https://example.org/x#", "ftp://example.org/x/"):
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            with immediate(migrated):
+                migrated.execute(
+                    "UPDATE projects SET base_uri = ? WHERE id = ?",
+                    (bad_uri, ids["PROJ"]),
                 )

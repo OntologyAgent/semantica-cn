@@ -3,23 +3,20 @@
 -- columns with their own numbered migration (e.g. 025_audit.sql).
 --
 -- Conventions
---   * identifiers are 26-character ULIDs stored as TEXT
+--   * identifiers are 26-character ULIDs stored as TEXT; every column that
+--     holds one says typeof(col) = 'text' AND length(col) = 26 (a 26-byte BLOB
+--     would otherwise pass the length check)
 --   * every TEXT primary key says NOT NULL explicitly: in a SQLite rowid
 --     table only an INTEGER PRIMARY KEY rejects NULL, and CHECK (length(x))
 --     passes for NULL because the result is NULL
---   * numeric CHECKs pin typeof(col) = 'integer': SQLite ranks TEXT above
---     every number, so 'abc' >= 1 would otherwise be true
+--   * numeric CHECKs pin typeof(col): SQLite ranks TEXT above every number,
+--     so 'abc' >= 1 would otherwise be true. Integer columns take Python ints
+--     (bools become 0/1); SQLite 3.47+ also accepts 3.0 or '3' through type
+--     affinity, 3.24 evaluates the typeof guard first and rejects them —
+--     write ints, nothing else
+--   * probabilities and confidences are numbers in [0, 1] or NULL
 --   * content hashes (content_hash, fingerprint, entry_hash) are 64
 --     lowercase hex characters
---   * the two project pointers are plain columns by the convention below;
---   * identifiers must be TEXT: typeof(x) = 'text' keeps a 26-byte BLOB out
---   * integer columns take Python ints (bools become 0/1). SQLite 3.47+
---     also accepts 3.0 or '3' through type affinity; 3.24 evaluates the
---     typeof guard first and rejects them — write ints, nothing else
---   * probabilities and confidences are numbers in [0, 1] or NULL
---   * view_states already carries every column of Entity 31; WP24 needs no
---     migration to extend it
---     only ProjectRepository's transaction-only setters may change them
 --   * timestamps are ISO 8601 UTC TEXT, always written by the caller
 --     (the SQL never reads a clock itself)
 --   * JSON columns are TEXT with CHECK (json_valid(col))
@@ -31,6 +28,11 @@
 --       threads.run_id -> runs        (runs.thread_id is a plain column)
 --       plans.run_id   -> runs        (runs.plan_id is a plain column)
 --       published_versions.proposal_id -> proposals (proposals.published_version_id plain)
+--     The two project pointers are plain columns for the same reason; only
+--     ProjectRepository's transaction-only setters may change them.
+--   * view_states carries the columns data-model.md Entity 31 lists today;
+--     WP24 adds the run/step link and the undone marker with its own
+--     numbered migration if its brief still asks for them
 --
 -- Tables and the data-model.md entities they hold:
 --   identities (18) projects (1) sources (2) term_maps (3) snapshots (4)
@@ -60,8 +62,8 @@ CREATE TABLE projects (
     default_min_occurrences     INTEGER NOT NULL DEFAULT 1 CHECK (typeof(default_min_occurrences) = 'integer' AND default_min_occurrences >= 1),
     default_thresholds          TEXT NOT NULL CHECK (json_valid(default_thresholds)),
     pipeline_stage              INTEGER NOT NULL DEFAULT 0 CHECK (typeof(pipeline_stage) = 'integer' AND pipeline_stage BETWEEN 0 AND 9),
-    draft_head_snapshot_id      TEXT,
-    published_head_version_id   TEXT,
+    draft_head_snapshot_id  TEXT CHECK (draft_head_snapshot_id IS NULL OR (typeof(draft_head_snapshot_id) = 'text' AND length(draft_head_snapshot_id) = 26)),
+    published_head_version_id  TEXT CHECK (published_head_version_id IS NULL OR (typeof(published_head_version_id) = 'text' AND length(published_head_version_id) = 26)),
     archived                    INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
     created_by                  TEXT NOT NULL REFERENCES identities (id),
     created_at                  TEXT NOT NULL,
@@ -180,7 +182,7 @@ CREATE TABLE proposals (
     decided_by            TEXT REFERENCES identities (id),
     decided_at            TEXT,
     decision_note         TEXT,
-    published_version_id  TEXT,
+    published_version_id  TEXT CHECK (published_version_id IS NULL OR (typeof(published_version_id) = 'text' AND length(published_version_id) = 26)),
     created_at            TEXT NOT NULL,
     updated_at            TEXT NOT NULL,
     CHECK (kind != 'action' OR action IS NOT NULL)
@@ -267,10 +269,10 @@ CREATE TABLE runs (
     kind                  TEXT NOT NULL CHECK (kind IN ('generate', 'import', 'grow', 'quality', 'shacl_validate', 'competency_check', 'dual_model', 'chat_turn', 'page_task', 'export')),
     trigger               TEXT NOT NULL CHECK ("trigger" IN ('console', 'inpage', 'page', 'api')),
     status                TEXT NOT NULL CHECK (status IN ('queued', 'planning', 'running', 'waiting_approval', 'replanning', 'paused', 'stopped', 'failed', 'completed', 'partial', 'handed_off')),
-    plan_id               TEXT,
+    plan_id  TEXT CHECK (plan_id IS NULL OR (typeof(plan_id) = 'text' AND length(plan_id) = 26)),
     cursor                INTEGER NOT NULL DEFAULT 1 CHECK (typeof(cursor) = 'integer' AND cursor >= 0),
-    suspended_step  INTEGER CHECK (suspended_step IS NULL OR typeof(suspended_step) = 'integer'),
-    proposal_id           TEXT,
+    suspended_step  INTEGER CHECK (suspended_step IS NULL OR (typeof(suspended_step) = 'integer' AND suspended_step >= 0)),
+    proposal_id  TEXT CHECK (proposal_id IS NULL OR (typeof(proposal_id) = 'text' AND length(proposal_id) = 26)),
     pause_reason          TEXT CHECK (pause_reason IN ('awaiting_approval', 'budget_exhausted', 'budget_unknown', 'no_progress')),
     stop_reason           TEXT CHECK (stop_reason IN ('rejected', 'approval_timeout', 'by_user', 'canceled')),
     title                 TEXT NOT NULL,
@@ -278,7 +280,7 @@ CREATE TABLE runs (
     initiated_by          TEXT NOT NULL REFERENCES identities (id),
     policy_hash           TEXT NOT NULL,
     source_fingerprints   TEXT NOT NULL CHECK (json_valid(source_fingerprints)),
-    thread_id             TEXT,
+    thread_id  TEXT CHECK (thread_id IS NULL OR (typeof(thread_id) = 'text' AND length(thread_id) = 26)),
     summary               TEXT CHECK (summary IS NULL OR json_valid(summary)),
     error                 TEXT CHECK (error IS NULL OR json_valid(error)),
     started_at            TEXT,
@@ -296,10 +298,10 @@ CREATE TABLE run_steps (
     conclusion    TEXT,
     result        TEXT CHECK (result IS NULL OR json_valid(result)),
     artifacts     TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(artifacts)),
-    duration_ms  INTEGER CHECK (duration_ms IS NULL OR typeof(duration_ms) = 'integer'),
+    duration_ms  INTEGER CHECK (duration_ms IS NULL OR (typeof(duration_ms) = 'integer' AND duration_ms >= 0)),
     attempts      INTEGER NOT NULL DEFAULT 1 CHECK (typeof(attempts) = 'integer' AND attempts >= 1),
     executed_by   TEXT REFERENCES identities (id),
-    proposal_id   TEXT,
+    proposal_id  TEXT CHECK (proposal_id IS NULL OR (typeof(proposal_id) = 'text' AND length(proposal_id) = 26)),
     skip_reason   TEXT,
     started_at    TEXT,
     finished_at   TEXT,
@@ -328,7 +330,7 @@ CREATE TABLE threads (
     run_id          TEXT REFERENCES runs (id),
     page_key        TEXT,
     created_by      TEXT NOT NULL REFERENCES identities (id),
-    active_input_id TEXT,
+    active_input_id  TEXT CHECK (active_input_id IS NULL OR (typeof(active_input_id) = 'text' AND length(active_input_id) = 26)),
     created_at      TEXT NOT NULL,
     CHECK ((scope = 'run' AND run_id IS NOT NULL) OR (scope = 'page' AND page_key IS NOT NULL))
 );
@@ -381,11 +383,11 @@ CREATE TABLE usage (
     run_id             TEXT NOT NULL REFERENCES runs (id),
     step_seq  INTEGER NOT NULL CHECK (typeof(step_seq) = 'integer' AND step_seq >= 1),
     attempt            INTEGER NOT NULL CHECK (typeof(attempt) = 'integer' AND attempt >= 1),
-    prompt_tokens  INTEGER CHECK (prompt_tokens IS NULL OR typeof(prompt_tokens) = 'integer'),
-    completion_tokens  INTEGER CHECK (completion_tokens IS NULL OR typeof(completion_tokens) = 'integer'),
+    prompt_tokens  INTEGER CHECK (prompt_tokens IS NULL OR (typeof(prompt_tokens) = 'integer' AND prompt_tokens >= 0)),
+    completion_tokens  INTEGER CHECK (completion_tokens IS NULL OR (typeof(completion_tokens) = 'integer' AND completion_tokens >= 0)),
     cost               TEXT,                       -- decimal as TEXT
     currency           TEXT NOT NULL,
-    duration_ms  INTEGER CHECK (duration_ms IS NULL OR typeof(duration_ms) = 'integer'),
+    duration_ms  INTEGER CHECK (duration_ms IS NULL OR (typeof(duration_ms) = 'integer' AND duration_ms >= 0)),
     missing_usage      INTEGER NOT NULL DEFAULT 0 CHECK (missing_usage IN (0, 1)),
     recorded_at        TEXT NOT NULL,
     PRIMARY KEY (run_id, step_seq, attempt)

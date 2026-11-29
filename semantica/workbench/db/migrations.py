@@ -66,7 +66,8 @@ def _has_sql(statement: str) -> bool:
 def _ensure_table(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE TABLE IF NOT EXISTS schema_migrations ("
-        "filename TEXT PRIMARY KEY, sha256 TEXT NOT NULL, applied_at TEXT NOT NULL)"
+        "filename TEXT PRIMARY KEY NOT NULL, sha256 TEXT NOT NULL,"
+        " applied_at TEXT NOT NULL)"
     )
 
 

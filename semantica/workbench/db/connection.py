@@ -4,9 +4,22 @@ SQLite opens a transaction implicitly at the first write and lets reads run
 outside it, which is exactly how "check, then write" races happen. Here every
 connection is opened with ``isolation_level=None`` (no implicit transactions)
 and everything that is not a read is refused unless it runs inside
-:func:`immediate` — the one way to open a transaction. The connection is the
-last line of defence: repositories additionally check the transaction through
-``Repository._require_tx`` so that a misuse fails with a clear name.
+:func:`immediate` — the one way to open a transaction.
+
+The guard has two layers. A cheap check of the statement text gives a clear
+error for the common cases; SQLite's own authorizer is the backstop and
+decides what a statement really does (it sees the ``PRAGMA`` behind an
+``EXPLAIN`` and the pragma behind a table-valued function). Inside
+``immediate()`` the block still may not end the transaction or weaken a
+constraint check. The connection is the last line of defence: repositories
+additionally check the transaction through ``Repository._require_tx`` so that
+a misuse fails with a clear name.
+
+What the guard does not cover, on purpose: code that calls the ``sqlite3``
+base class directly (``sqlite3.Connection.execute(conn, …)``,
+``conn.cursor(factory=sqlite3.Cursor)``) or closes the connection inside a
+block steps around it — that is a programming error this module cannot make
+impossible in Python, only obvious.
 
 Durability note: ``synchronous`` stays at SQLite's default ``FULL``, so a WAL
 commit is fsynced. On macOS ``fsync`` does not force the drive's write cache
@@ -40,13 +53,58 @@ except (
 
 BUSY_TIMEOUT_MS = 5000
 DB_FILENAME = "workspace.db"
-#: Statement keywords that read (or query) and may run outside a transaction.
-_READ_KEYWORDS = frozenset({"SELECT", "VALUES", "EXPLAIN", "PRAGMA"})
 _BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+
+# ------------------------------------------------------------------ text classification
+#: Statement keywords that only read and may run outside a transaction.
+_READ = re.compile(r"^(SELECT|VALUES|EXPLAIN)\b", re.I)
+#: ``PRAGMA`` parses as: keyword, optional ``schema.``, a name, then either
+#: nothing, an argument in parentheses, or ``= value``.
+_PRAGMA = re.compile(
+    r"^PRAGMA\s+(?:(?P<schema>[A-Za-z_]\w*)\.)?[\"']?(?P<name>[A-Za-z_]\w*)[\"']?"
+    r"(?:\s*\(\s*(?P<arg>[^()]*)\s*\)|\s*=\s*(?P<value>.+?))?\s*;?\s*(?:--[^\n]*)?\s*$",
+    re.I | re.S,
+)
+#: Pragmas that take an argument and still only query (table-valued forms).
+_PRAGMA_QUERIES_WITH_ARGUMENT = frozenset(
+    {
+        "table_info",
+        "table_xinfo",
+        "table_list",
+        "index_list",
+        "index_info",
+        "index_xinfo",
+        "foreign_key_list",
+        "foreign_key_check",
+        "integrity_check",
+        "quick_check",
+        "function_list",
+        "pragma_list",
+        "module_list",
+    }
+)
+#: Bare pragmas that act rather than read.
+_PRAGMA_ACTIONS = frozenset(
+    {
+        "optimize",
+        "shrink_memory",
+        "wal_checkpoint",
+        "wal_flush",
+        "reset_database",
+        "incremental_vacuum",
+    }
+)
+#: Transaction-ending words at the start of a statement (``ROLLBACK TO`` is a savepoint
+#: rollback and does not count).
+_TRANSACTION_END = re.compile(r"^(COMMIT|END|ROLLBACK)\b(?!\s+TO\b)", re.I)
 
 
 class WriteOutsideTransaction(RuntimeError):
     """A statement other than a read ran outside an immediate transaction."""
+
+
+class TransactionClosedInsideBlock(RuntimeError):
+    """The block ended the immediate transaction itself (or SQLite rolled it back)."""
 
 
 class WorkspaceError(RuntimeError):
@@ -67,48 +125,15 @@ def _strip_leading_comments(sql: str) -> str:
             return text
 
 
-_READ = re.compile(r"^(SELECT|VALUES|EXPLAIN|TABLE)\b", re.I)
-#: ``PRAGMA`` parses as: keyword, optional ``schema.``, a name, then either
-#: nothing, an argument in parentheses, or ``= value``.
-_PRAGMA = re.compile(
-    r"^PRAGMA\s+(?:(?P<schema>[A-Za-z_]\w*)\.)?(?P<name>[A-Za-z_]\w*)"
-    r"(?:\s*\(\s*(?P<arg>[^()]*)\s*\)|\s*=\s*(?P<value>.+?))?\s*;?\s*$",
-    re.I | re.S,
-)
-#: Pragmas that take an argument and still only query (table-valued forms).
-_PRAGMA_QUERIES_WITH_ARGUMENT = frozenset(
-    {
-        "table_info",
-        "table_xinfo",
-        "index_list",
-        "index_info",
-        "index_xinfo",
-        "foreign_key_list",
-        "foreign_key_check",
-        "integrity_check",
-        "quick_check",
-        "function_list",
-        "pragma_list",
-        "module_list",
-    }
-)
-#: Bare pragmas that act rather than read.
-_PRAGMA_ACTIONS = frozenset(
-    {"optimize", "shrink_memory", "wal_checkpoint", "reset_database"}
-)
-
-
 def _is_read(sql: str) -> bool:
-    """Return whether ``sql`` only reads.
+    """Return whether the text reads like a read (the authorizer decides for real).
 
-    ``SELECT``/``VALUES``/``EXPLAIN``/``TABLE`` read. ``PRAGMA`` reads as a bare
-    name (``PRAGMA foreign_keys;``, optionally ``schema.``-qualified) and, for
-    the table-valued pragmas, with an argument in parentheses
-    (``PRAGMA table_info(t)``). Every other ``PRAGMA`` — ``name = v`` in any
-    spacing or quoting, ``journal_mode(DELETE)``, ``wal_checkpoint(...)``,
-    ``optimize`` — changes the connection or the database and counts as a
-    write. ``WITH`` is refused as well (fail-closed: a CTE may hide a write);
-    no query in the workbench uses one.
+    ``SELECT``/``VALUES``/``EXPLAIN`` read. ``PRAGMA`` reads as a bare name
+    (optionally ``schema.``-qualified, optionally quoted, optionally followed by
+    a trailing ``--`` comment) and, for the table-valued pragmas, with an
+    argument in parentheses. Every other ``PRAGMA`` counts as a write. ``WITH``
+    is refused as well (fail-closed: a CTE may hide a write); no query in the
+    workbench uses one.
     """
     text = _strip_leading_comments(sql)
     if not text:
@@ -129,6 +154,17 @@ def _is_read(sql: str) -> bool:
 def _is_begin_immediate(sql: str) -> bool:
     words = _strip_leading_comments(sql).upper().split()
     return len(words) >= 2 and words[0] == "BEGIN" and words[1] == "IMMEDIATE"
+
+
+# ------------------------------------------------------------------ the authorizer
+_READ_ACTIONS = frozenset(
+    {
+        sqlite3.SQLITE_SELECT,
+        sqlite3.SQLITE_READ,
+        sqlite3.SQLITE_FUNCTION,
+        sqlite3.SQLITE_RECURSIVE,
+    }
+)
 
 
 class Cursor(sqlite3.Cursor):
@@ -153,7 +189,8 @@ class Connection(sqlite3.Connection):
 
     Every cursor the connection hands out — ``cursor()``, ``execute()``,
     ``executemany()`` — is guarded, so a write cannot slip in through a cursor
-    obtained from a read.
+    obtained from a read. SQLite's authorizer is installed on every connection
+    as the backstop (:meth:`_authorize`).
     """
 
     in_transaction: bool
@@ -161,7 +198,68 @@ class Connection(sqlite3.Connection):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._immediate = False
+        self._beginning = False
+        self._ending = False
+        self._setup = False
+        self.set_authorizer(self._authorize)
 
+    # -- authorizer ---------------------------------------------------------
+    def _authorize(
+        self,
+        action: int,
+        arg1: str | None,
+        arg2: str | None,
+        dbname: str | None,
+        source: str | None,
+    ) -> int:
+        """SQLite's own classification decides; see the module docstring.
+
+        Allowed at any time: plain reads. ``PRAGMA name`` reads; a ``PRAGMA``
+        with a value, a bare action pragma, or a table-valued ``pragma_x()``
+        whose ``x`` is not a known query is refused even inside a transaction
+        (``ignore_check_constraints`` works inside one). Transactions may only
+        be opened by :func:`immediate` and may only be ended by it.
+        """
+        if self._setup:
+            return sqlite3.SQLITE_OK
+        if action == sqlite3.SQLITE_PRAGMA:
+            name = (arg1 or "").lower()
+            if arg2 is None:
+                return (
+                    sqlite3.SQLITE_OK
+                    if name not in _PRAGMA_ACTIONS
+                    else sqlite3.SQLITE_DENY
+                )
+            return (
+                sqlite3.SQLITE_OK
+                if name in _PRAGMA_QUERIES_WITH_ARGUMENT
+                else sqlite3.SQLITE_DENY
+            )
+        if (
+            action == sqlite3.SQLITE_READ
+            and arg1
+            and arg1.lower().startswith("pragma_")
+        ):
+            # A table-valued pragma function reads, unless it is one of the
+            # acting pragmas (SQLite lets pragma_optimize() through as a function).
+            return (
+                sqlite3.SQLITE_DENY
+                if arg1[7:].lower() in _PRAGMA_ACTIONS
+                else sqlite3.SQLITE_OK
+            )
+        if action == sqlite3.SQLITE_TRANSACTION:
+            # Only immediate() opens a transaction; only it ends one.
+            verb = (arg1 or "").upper()
+            if self._beginning and verb == "BEGIN":
+                return sqlite3.SQLITE_OK
+            if self._ending and verb in ("COMMIT", "ROLLBACK"):
+                return sqlite3.SQLITE_OK
+            return sqlite3.SQLITE_DENY
+        if self.in_immediate:
+            return sqlite3.SQLITE_OK
+        return sqlite3.SQLITE_OK if action in _READ_ACTIONS else sqlite3.SQLITE_DENY
+
+    # -- text guard ---------------------------------------------------------
     @property
     def in_immediate(self) -> bool:
         """Whether :func:`immediate` opened the transaction that is currently open.
@@ -178,20 +276,19 @@ class Connection(sqlite3.Connection):
         Inside ``immediate()`` the block still may not end the transaction
         itself with ``COMMIT``/``END``/``ROLLBACK``: the context manager does.
         """
-        first = _strip_leading_comments(sql).split(None, 1)
-        keyword = first[0].upper() if first else ""
-        if keyword in ("COMMIT", "END", "ROLLBACK") and (
-            self._immediate or self.in_transaction
-        ):
+        text = _strip_leading_comments(sql)
+        words = text.split(None, 1)
+        keyword = words[0].upper() if words else ""
+        if _TRANSACTION_END.match(text) and self._immediate:
             raise WriteOutsideTransaction(
                 f"{keyword} inside immediate(): the context manager ends the"
-                " transaction"
+                f" transaction"
             )
         if self.in_immediate or _is_read(sql) or _is_begin_immediate(sql):
             return
         raise WriteOutsideTransaction(
             f"{keyword if keyword else 'empty statement'} outside an immediate"
-            " transaction"
+            f" transaction"
         )
 
     def execute(self, sql: str, /, parameters: Any = ()) -> Cursor:
@@ -235,9 +332,33 @@ class Connection(sqlite3.Connection):
             )
         super().rollback()
 
+    def _begin_immediate(self) -> None:
+        """``BEGIN IMMEDIATE`` for :func:`immediate`; nothing else opens one."""
+        self._beginning = True
+        try:
+            self.execute("BEGIN IMMEDIATE")
+        finally:
+            self._beginning = False
+
+    def _end(self, verb: str) -> None:
+        """``commit``/``rollback`` for :func:`immediate`; nothing else may end one."""
+        self._ending = True
+        try:
+            (
+                sqlite3.Connection.commit(self)
+                if verb == "commit"
+                else sqlite3.Connection.rollback(self)
+            )
+        finally:
+            self._ending = False
+
     def _raw(self, sql: str) -> sqlite3.Cursor:
-        """Connection setup only (``connect()``); bypasses the guard."""
-        return sqlite3.Connection.execute(self, sql)
+        """Connection setup only (``connect()``); bypasses both guard layers."""
+        self._setup = True
+        try:
+            return sqlite3.Connection.execute(self, sql)
+        finally:
+            self._setup = False
 
 
 def connect(db_path: str | Path) -> Connection:
@@ -263,30 +384,53 @@ class NestedTransaction(RuntimeError):
     """``immediate()`` was entered while a transaction was already open."""
 
 
+def _is_ours(conn: sqlite3.Connection) -> bool:
+    return isinstance(conn, Connection)
+
+
 @contextmanager
 def immediate(conn: sqlite3.Connection) -> Iterator[None]:
     """Run a block inside ``BEGIN IMMEDIATE``; commit on success, roll back on error.
 
     Raises:
         NestedTransaction: If a transaction is already open on ``conn``.
+        TransactionClosedInsideBlock: If the block (or SQLite) ended the
+            transaction before the block finished normally.
     """
     if conn.in_transaction:
         raise NestedTransaction("an immediate transaction is already open")
-    conn.execute("BEGIN IMMEDIATE")
-    if isinstance(conn, Connection):
-        conn._immediate = True
+    ours = _is_ours(conn)
+    if ours:
+        conn._begin_immediate()  # type: ignore[attr-defined]
+        conn._immediate = True  # type: ignore[attr-defined]
+    else:
+        conn.execute("BEGIN IMMEDIATE")
     try:
         yield
     except BaseException:
-        if isinstance(conn, Connection):
-            conn._immediate = False
-        if conn.in_transaction:
-            conn.rollback()
+        if ours:
+            conn._immediate = False  # type: ignore[attr-defined]
+        try:
+            if conn.in_transaction:
+                if ours:
+                    conn._end("rollback")
+                else:
+                    conn.rollback()
+        except sqlite3.Error:
+            pass  # closed or broken connection: the block's error is the real one
         raise
     else:
-        if isinstance(conn, Connection):
-            conn._immediate = False
-        conn.commit()
+        if ours:
+            conn._immediate = False  # type: ignore[attr-defined]
+        if not conn.in_transaction:
+            raise TransactionClosedInsideBlock(
+                "the immediate transaction was ended inside the block; nothing was"
+                " committed"
+            )
+        if ours:
+            conn._end("commit")
+        else:
+            conn.commit()
 
 
 @contextmanager

@@ -2,6 +2,7 @@
 work_package_id: WP17
 title: 用量、预算与成本核心
 dependencies:
+- WP11
 - WP16
 requirement_refs:
 - FR-109
@@ -171,7 +172,7 @@ spec-kitty agent action implement WP17 --agent zcode
   6. 接线：`UsageSink` 登记进 WP09 `compose.py` 登记表的 `sinks`（本包的一行）。WP11 的 `services/run_events.py` 在 M1 自己产生 `usage.updated`——本包交付后改由 `UsageSink` 供数：删掉那一段，或把它改成调用 `run_summary`，由实现者读 WP11 的实际代码后二选一。
   7. `tests/workbench/services/test_usage_service.py` 的服务部分（经 WP09 的 `build_engine` 跑真实引擎，执行器是假的）：重试三次后该步骤恰有 4 行用量、`attempts` 一致；一步内两次模型调用累加到同一行；`usage.updated` 的载荷与 `run_summary` 逐值相同；没有模型调用的运行 token 与费用为空、`missing_usage` 为假；用量行与 `step.attempt_finished` 在同一事务（回滚即不存在）。
 - **Files**: `semantica/workbench/services/usage.py`、`tests/workbench/services/test_usage_service.py`
-  - 允许清单外的小改动：`semantica/workbench/services/run_events.py`（WP11）里产生 `usage.updated` 的那一段改为由本包供数。理由：成本条与用量记录必须一致（I-17），载荷只能有一个来源。
+  - 允许清单外的小改动（本包已声明依赖 WP11）：`semantica/workbench/services/run_events.py` 里产生 `usage.updated` 的那一段改为由本包供数。理由：成本条与用量记录必须一致（I-17），载荷只能有一个来源。
 - **Parallel?**: 依赖 T092；与 T094 并行。
 - **Notes**: WP30 的运行小结按运行起止取耗时，成本条按尝试行之和（`data-model.md` Entity 19）——有重试时二者不相等，各自照自己的定义，不要互相改成一样。
 - **验证**: `pytest tests/workbench/services/test_usage_service.py -q -k "service or summary"` 通过；把 `UsageSink` 对 `step.attempt_finished` 的处理去掉后「重试三次恰有 4 行」用例必须变红；把 `usage.updated` 的载荷改成现场另算后「与 `run_summary` 逐值相同」用例必须变红。

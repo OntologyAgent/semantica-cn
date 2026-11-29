@@ -6,15 +6,15 @@ dependencies:
 - WP12
 - WP13
 requirement_refs:
-- FR-010
 - FR-030
 - FR-040
 - FR-041
-- FR-080
 - FR-094
-- FR-124
+- FR-010
+- FR-080
 - NFR-002
 - NFR-006
+- FR-124
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
@@ -115,7 +115,7 @@ Use language identifiers in code blocks: ````python`,````bash`
 
 - WP04 已交付应用壳、状态原语、`workbench/src/api/client.ts`、`workbench/src/router.tsx`（含「本体、质量、版本」占位目的地）、语言资源、测试基座。
 - WP08 已交付 `semantica/workbench/routes/snapshots.py`（`GET` / `POST /api/projects/{id}/snapshots`）、`semantica/workbench/routes/quality.py`（`POST /api/projects/{id}/quality-reports`）、序列化下载端点 `GET /api/snapshots/{id}/serialization?format=…`（响应头 `X-Snapshot-Hash` 带来源快照哈希）与 `GET /api/projects/{id}`（其中的 `draft_head_snapshot_id`）。
-- WP13 已交付 `semantica/workbench/routes/draft.py`（`GET` / `PATCH /api/projects/{id}/draft`，五个 op：`set_label`、`set_comment`、`set_parent`、`rename`、`exclude_property`）、`semantica/workbench/routes/terms.py`（术语映射的读取与维护）与 `semantica/workbench/services/draft.py`（每次编辑经规范化与质量断言并产生新快照；不合法时返回违反的断言）。
+- WP13 已交付 `semantica/workbench/routes/draft.py`（`GET` / `PATCH /api/projects/{id}/draft`，六个 op：`set_label`、`set_comment`、`set_parent`、`rename`、`exclude_field`、`merge_classes`，字段见 `contracts/rest-api.md`「草稿编辑的操作」）、类与属性的分页列表 `GET …/draft/classes`、`…/draft/properties`（`q`、`offset`、`limit`）、`semantica/workbench/routes/terms.py`（术语映射的读取与维护）与 `semantica/workbench/services/draft.py`（每次编辑经规范化与质量断言并产生新快照；不合法时返回违反的断言）。
 - WP07 的 `kernel/diff.py` 保证差异是确定性的；前端只呈现、不重算。
 - WP11 的运行视图（`/runs/<run_id>`）与本包互相链接：时间线里链到产生快照的运行，产物卡片上的「完整列表」链到本包的分页页面。WP12 的项目详情是进入本包页面的入口。
 
@@ -176,14 +176,14 @@ spec-kitty agent action implement WP14 --agent zcode
   4. `workbench/tests/ontology/property-table.test.tsx`：类型筛选、定义域多值逐列、值域的两种呈现、来源原文列、联动后的地址。
 - **Files**: `workbench/src/features/ontology/**`、`workbench/tests/ontology/**`。
 - **Parallel?**: 与 T076、T077 并行。
-- **Notes**: 被排除的一次性字段不出现在草稿里（它已被 `exclude_property` 排除）；不要在属性表里自己判断「哪些是一次性字段」。
+- **Notes**: 被排除的一次性字段不出现在草稿里（它已被 `exclude_field` 排除）；不要在属性表里自己判断「哪些是一次性字段」。
 - **验证**: `cd workbench && node --import tsx --import ./tests/setup/dom.mjs --test tests/ontology/property-table.test.tsx`。变红条件：两个同名关系被合并成一行、定义域有多个类时只显示了第一个、值域列表被截成一个值。
 
 ### Subtask T075 – 草稿编辑与被拒原因
 
 - **Purpose**: FR-094：不重新生成就改写草稿的唯一写路径。每次修改都重新经过规范化与质量断言并产生新快照；不合法的修改被拒绝并说明原因。
 - **Steps**:
-  1. `workbench/src/features/ontology/DraftEditPanel.tsx`：从类表或属性表选中一行，在右侧非模态侧板打开（宽度与退让按 `DESIGN.md` 的侧板裁决）；五种编辑对应五个 op：改标签 `set_label`、改注释 `set_comment`、指定父类 `set_parent`、重命名 `rename`、排除一次性字段 `exclude_property`。
+  1. `workbench/src/features/ontology/DraftEditPanel.tsx`：从类表或属性表选中一行，在右侧非模态侧板打开（宽度与退让按 `DESIGN.md` 的侧板裁决）；六种编辑对应六个 op：改标签 `set_label`、改注释 `set_comment`、指定父类 `set_parent`、重命名 `rename`、排除一次性字段 `exclude_field`、合并重复概念 `merge_classes`（在类表多选两个以上类后可用；字段 `sources[]`、`target`；合并后可撤销）。
   2. 指定父类：父类选择器只列现有类、可搜索；允许选到自身——是否成环由服务端判定，前端不拦截（否则用户看不到断言说明）。前端预检只做语法类检查（重命名的标识符合 `[A-Za-z_][A-Za-z0-9_]*`）。
   3. 保存：`PATCH /api/projects/{id}/draft`，一次提交一组 op；提交期间按钮显示进度且不重复提交。
   4. 被拒：400 → 在侧板内以 `role="alert"` 完整显示 `error.message` 与 `details` 里违反的断言（如父类不能是自身、会形成环、标识符重名）；输入保留；表格与时间线不变（没有新快照）。
@@ -264,7 +264,7 @@ python3 scripts/shoot.py ontology --widths 1440,768,390 && python3 scripts/shoot
 
 ## Risks & Mitigations
 
-- **大词表的懒加载缺后端支持**：契约里类与属性只有整份 `GET /api/projects/{id}/draft`，没有分页或按模块读取的端点 → 本包做路由级代码分割与前端分页（只渲染当前页）；FIBO 全量（约 146 MB）的按模块懒加载记入活动日志并上报，不在本包加端点（路由文件不归本包）。若实现中发现整份草稿大到首屏超时，同样上报而不是硬扛。
+- **大词表的懒加载**：类表与属性表用 WP13 的分页端点 `GET …/draft/classes`、`…/draft/properties`（`q`、`offset`、`limit`）按页取数，只渲染当前页；整份 `GET …/draft` 只在导出与差异时用。FIBO 全量（约 146 MB）的按模块懒加载记入活动日志并上报，不在本包加端点。若实现中发现单页取数仍让首屏超时，同样上报而不是硬扛。
 - **`PATCH` 各 op 的字段名契约没有钉死** → 以 WP13 已交付代码为准，开工第一步就把字段名记入活动日志；前端不猜字段。
 - **契约缺口：没有术语映射的读取端点与质量报告的读取端点** → 以 WP08、WP13 的实际交付为准；质量页没有可读的已存报告时按「打开即重算」。
 - **序列化端点的归属写得不一致**：卡片写 `routes/exports.py`，`contracts/openapi.yaml` 把它标在快照标签下 → 路径相同即可，以实际注册为准，界面只依赖路径与 `X-Snapshot-Hash`。

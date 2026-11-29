@@ -242,6 +242,7 @@
       "predicted_surfaces": [
         "api",
         "artifact-rendering",
+        "tracker-integration",
         "workspace"
       ],
       "depends_on_lanes": [
@@ -342,30 +343,6 @@
         "lane-b",
         "lane-c",
         "lane-d"
-      ],
-      "parallel_group": 4
-    },
-    {
-      "lane_id": "lane-l",
-      "wp_ids": [
-        "WP12"
-      ],
-      "write_scope": [
-        "workbench/e2e/projects.spec.ts",
-        "workbench/e2e/sources.spec.ts",
-        "workbench/src/features/projects/**",
-        "workbench/src/features/sources/**",
-        "workbench/tests/projects/**",
-        "workbench/tests/sources/**"
-      ],
-      "predicted_surfaces": [
-        "api",
-        "artifact-rendering",
-        "workspace"
-      ],
-      "depends_on_lanes": [
-        "lane-d",
-        "lane-h"
       ],
       "parallel_group": 4
     },
@@ -542,33 +519,17 @@
       "parallel_group": 5
     },
     {
-      "lane_id": "lane-}",
+      "lane_id": "lane-l",
       "wp_ids": [
-        "WP29"
+        "WP12"
       ],
       "write_scope": [
-        "semantica/workbench/db/migrations/029_governance_delivery.sql",
-        "semantica/workbench/kernel/align.py",
-        "semantica/workbench/repositories/alignments.py",
-        "semantica/workbench/repositories/export_bundles.py",
-        "semantica/workbench/repositories/requirements.py",
-        "semantica/workbench/routes/delivery.py",
-        "semantica/workbench/routes/modeling_governance.py",
-        "semantica/workbench/services/alignment.py",
-        "semantica/workbench/services/delivery.py",
-        "semantica/workbench/services/modeling_governance.py",
-        "semantica/workbench/services/requirements.py",
-        "tests/workbench/routes/test_delivery.py",
-        "tests/workbench/routes/test_modeling_governance.py",
-        "tests/workbench/services/test_alignment_service.py",
-        "tests/workbench/services/test_delivery_service.py",
-        "tests/workbench/services/test_modeling_governance_service.py",
-        "tests/workbench/services/test_requirements_service.py",
-        "workbench/e2e/delivery.spec.ts",
-        "workbench/src/features/delivery/**",
-        "workbench/src/features/modeling/**",
-        "workbench/tests/delivery/**",
-        "workbench/tests/modeling/**"
+        "workbench/e2e/projects.spec.ts",
+        "workbench/e2e/sources.spec.ts",
+        "workbench/src/features/projects/**",
+        "workbench/src/features/sources/**",
+        "workbench/tests/projects/**",
+        "workbench/tests/sources/**"
       ],
       "predicted_surfaces": [
         "api",
@@ -576,35 +537,9 @@
         "workspace"
       ],
       "depends_on_lanes": [
+        "lane-d",
         "lane-h",
-        "lane-o"
-      ],
-      "parallel_group": 5
-    },
-    {
-      "lane_id": "lane-n",
-      "wp_ids": [
-        "WP14"
-      ],
-      "write_scope": [
-        "workbench/e2e/draft-edit.spec.ts",
-        "workbench/e2e/ontology.spec.ts",
-        "workbench/e2e/quality.spec.ts",
-        "workbench/src/features/ontology/**",
-        "workbench/src/features/quality/report/**",
-        "workbench/src/features/versions/timeline/**",
-        "workbench/tests/ontology/**",
-        "workbench/tests/quality/report/**",
-        "workbench/tests/versions/timeline/**"
-      ],
-      "predicted_surfaces": [
-        "api",
-        "artifact-rendering"
-      ],
-      "depends_on_lanes": [
-        "lane-k",
-        "lane-l",
-        "lane-m"
+        "lane-k"
       ],
       "parallel_group": 6
     },
@@ -632,6 +567,7 @@
         "workspace"
       ],
       "depends_on_lanes": [
+        "lane-k",
         "lane-p"
       ],
       "parallel_group": 6
@@ -673,6 +609,33 @@
         "lane-p"
       ],
       "parallel_group": 6
+    },
+    {
+      "lane_id": "lane-n",
+      "wp_ids": [
+        "WP14"
+      ],
+      "write_scope": [
+        "workbench/e2e/draft-edit.spec.ts",
+        "workbench/e2e/ontology.spec.ts",
+        "workbench/e2e/quality.spec.ts",
+        "workbench/src/features/ontology/**",
+        "workbench/src/features/quality/report/**",
+        "workbench/src/features/versions/timeline/**",
+        "workbench/tests/ontology/**",
+        "workbench/tests/quality/report/**",
+        "workbench/tests/versions/timeline/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-k",
+        "lane-l",
+        "lane-m"
+      ],
+      "parallel_group": 7
     },
     {
       "lane_id": "lane-r",
@@ -972,6 +935,49 @@
       "parallel_group": 10
     },
     {
+      "lane_id": "lane-}",
+      "wp_ids": [
+        "WP29"
+      ],
+      "write_scope": [
+        "semantica/workbench/db/migrations/029_governance_delivery.sql",
+        "semantica/workbench/kernel/align.py",
+        "semantica/workbench/repositories/alignments.py",
+        "semantica/workbench/repositories/export_bundles.py",
+        "semantica/workbench/repositories/requirements.py",
+        "semantica/workbench/routes/delivery.py",
+        "semantica/workbench/routes/modeling_governance.py",
+        "semantica/workbench/services/alignment.py",
+        "semantica/workbench/services/delivery.py",
+        "semantica/workbench/services/modeling_governance.py",
+        "semantica/workbench/services/requirements.py",
+        "tests/workbench/routes/test_delivery.py",
+        "tests/workbench/routes/test_modeling_governance.py",
+        "tests/workbench/services/test_alignment_service.py",
+        "tests/workbench/services/test_delivery_service.py",
+        "tests/workbench/services/test_modeling_governance_service.py",
+        "tests/workbench/services/test_requirements_service.py",
+        "workbench/e2e/delivery.spec.ts",
+        "workbench/src/features/delivery/**",
+        "workbench/src/features/modeling/**",
+        "workbench/tests/delivery/**",
+        "workbench/tests/modeling/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-d",
+        "lane-h",
+        "lane-o",
+        "lane-u",
+        "lane-v"
+      ],
+      "parallel_group": 10
+    },
+    {
       "lane_id": "lane-~",
       "wp_ids": [
         "WP30"
@@ -1004,6 +1010,7 @@
         "workspace"
       ],
       "depends_on_lanes": [
+        "lane-n",
         "lane-s",
         "lane-v"
       ],
@@ -1037,6 +1044,7 @@
       ],
       "depends_on_lanes": [
         "lane-s",
+        "lane-u",
         "lane-z"
       ],
       "parallel_group": 10
@@ -1096,8 +1104,8 @@
       "parallel_group": 11
     }
   ],
-  "computed_at": "2026-11-29T14:39:27.164860+00:00",
+  "computed_at": "2026-11-29T15:01:24.874079+00:00",
   "computed_from": "dependency_graph+ownership",
   "planning_artifact_wps": [],
-  "planning_commit_sha": "6d6dbfdc33e336d3ad576743b895ee6dd4667784"
+  "planning_commit_sha": "56d528f20a6cdb96cbe75cf7c9c7ebcce8fc74e2"
 }

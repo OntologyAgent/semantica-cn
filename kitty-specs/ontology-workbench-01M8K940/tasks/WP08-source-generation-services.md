@@ -7,7 +7,6 @@ dependencies:
 - WP06
 - WP07
 requirement_refs:
-- C-004
 - FR-001
 - FR-002
 - FR-003
@@ -18,6 +17,7 @@ requirement_refs:
 - FR-062
 - NFR-002
 - NFR-004
+- C-004
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
@@ -286,6 +286,7 @@ spec-kitty agent action implement WP08 --agent zcode
   4. `tests/workbench/test_security_baseline.py`（每一项都是会失败的检查，对应 Test Strategy 的「安全基线」一行）：路径穿越、符号链接逃逸、非常规文件——从接口层再走一遍；密钥只走请求头——对全部新增路由发请求后，断言密钥明文不出现在任何路由的路径模板、`caplog`、审计表的 `detail` 里；非允许的 `Host` 头 403、跨源 `Origin` 被拒、不带密钥 401；**无出站请求**——把 `socket.socket.connect` 与 `socket.create_connection` 换成一调用就记数的假函数，走完「建项目 → 登记来源 → 生成 → 质量门 → 差异 → 下载」，记数为 0；**工具不接受路径**——用 `ast` 遍历 `semantica/workbench/services/*.py` 与 `semantica/workbench/routes/*.py` 的公开函数定义，除 `services/source.py` 与 `routes/sources.py` 外不得有名为 `path`、`file_path`、`location`、`filename` 的参数。
   5. 性能：5 万条实体的样本**不入库**，由测试在临时目录确定性生成（若干类型 × 若干字段，中英文混合）；对 `run_generation` 端到端计时。用例打 `perf` 标记并默认跳过（未设置 `SEMANTICA_WORKBENCH_PERF=1` 时 `skip`——不新增 pytest 标记登记，那要改 `pyproject.toml`）。样本数由实现者实测后决定（不少于 20 次才能算出有意义的 p95）；把 p95、机器配置、内核版本与适配层版本记入活动日志。超过 60 秒不得调大门槛：如实记录，并写明瓶颈在归一化、内核还是落盘，作为风险上报。
   6. 夹具 `tests/workbench/fixtures/`（虚构；供测试、演示与回放共用）：`sample_entities.json`——含中文名的关系类型与字段、一个 `None`、一个空字符串（quickstart M1 第 2 步登记的那份小样本）；`sample_graph_dict.json`——图谱导出的字典（FR-022）；`make_large_sample(n)`——大样本生成函数。与 WP06 的 `tests/workbench/kernel/fixtures/input/` 取材一致，不另造互相矛盾的样本。
+  7. 大导出走后台（规格边界情况「大本体」与 FR-062）：快照的三元组数超过配置阈值（`workspace.yaml` 的 `export_sync_max_triples`，默认 200000，待校准）时，序列化接口不同步生成，而是创建一次运行（`kind = "export"`；步骤为「导出 → 两道核对 → 落工件」，都可重入）并返回 `202 {run_id}`；完成后在任务台「今天跑完的」里可见，并产出 `ExportResult` 卡片（WP11）。阈值取自配置，不写死在代码里；测试用把阈值调成 0 的临时工作区验证「返回 202 且运行完成后工件齐全」。
 - **Files**: `semantica/workbench/services/export.py`、`semantica/workbench/routes/exports.py`、`tests/workbench/services/test_export_service.py`、`tests/workbench/routes/test_exports.py`、`tests/workbench/test_security_baseline.py`、`tests/workbench/fixtures/**`。
 - **Parallel?**: 是（依赖 T043）。
 - **Notes**: 性能测试在本机 `.venv` 里跑；若内核在 5 万条上退化到分钟级，那是上游的瓶颈——如实记录，不在本包优化内核。
@@ -312,7 +313,7 @@ semantica-workbench --port 8765 --no-browser &                     # 手动冒�
 ## Risks & Mitigations
 
 - **术语映射仓储的次序：WP13 依赖本包，而生成就要读写术语映射表** → 本包先用三个模块级函数直连，WP13 交付仓储后改为委托；评审时确认 WP13 的提示文件里有这一步。
-- **契约里没有的端点（同步生成 `POST /generations`、恢复归档）与契约内的不一致（`ProjectPatch` 的 `version` 对应 `Project` 的 `version_label`；rest-api 表里序列化格式只写了两种而 openapi 枚举有六种）** → 以 openapi.yaml 为准，新增的端点与出入都记入活动日志，不改契约文件；接运行引擎后，生成由 `POST /api/projects/{id}/runs`（`kind = "generate"`）驱动，同步端点与步骤定义保留。openapi 已登记的 L2 端点 `POST /api/projects/{id}/exports` 不在本包：它的守卫依赖提案，留给 WP15/WP29。
+- **契约在拆分阶段已对齐**（rest-api 草案 5 / openapi 0.5）：`ProjectPatch` 的版本字段是 `version_label`（并可改 `base_uri`）；序列化格式有六种（M1 只验收 `turtle` 与 `shacl-turtle`）；归档、恢复归档、上传、重新探测端点都已登记。同步生成端点 `POST /generations` 仍是契约之外的过渡端点，记入活动日志；实现时若仍有出入，以 openapi.yaml 为准并报告，不改契约文件。接运行引擎后，生成由 `POST /api/projects/{id}/runs`（`kind = "generate"`）驱动，同步端点与步骤定义保留。`POST /api/projects/{id}/exports`（受治理的交付导出）不在本包：它的守卫依赖提案，留给 WP15/WP29。
 - **来源文件在两次运行之间被改动** → 每次运行重算内容指纹并判定「来源已变化」；快照绑定指纹，旧快照可复现，新指纹产生新快照。
 - **大来源阻塞事件循环** → 工作线程 + 适配层单锁；超过交互上限直接拒绝；若实测单锁使并发请求排队过久，如实记录并上报（Q-05：更大规模是否需要独立进程留待 M2 末复测）。
 - **5 万实体 p95 超过 60 秒** → 不调门槛；记录瓶颈所在并作为风险上报（内核自身的性能不在本包范围）。

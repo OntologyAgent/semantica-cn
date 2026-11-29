@@ -3,6 +3,7 @@ work_package_id: WP31
 title: 文本驱动生成与双模型协同
 dependencies:
 - WP19
+- WP21
 - WP26
 requirement_refs:
 - FR-023
@@ -127,7 +128,7 @@ Use language identifiers in code blocks: ````python`,````bash`
 
 硬性约束：
 
-- **开闭原则（C-001）**：只新增文件；允许触碰的既有文件只有 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（本包不需要动它们；提供商依赖按需加装到已有的可选组，如 `llm-deepseek`，不进核心依赖）。路径白名单：`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/ontology-workbench-01M8K940/**`。
+- **开闭原则（C-001）**：只新增文件；允许触碰的既有文件只有 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（本包不需要动它们；提供商依赖按需加装到已有的可选组，如 `llm-deepseek`，不进核心依赖）。路径白名单（计划 I-7）：`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/ontology-workbench-01M8K940/**`、`.kittify/memory/available_tooling.md`、`.kittify/config.yaml`。
 - 对 `semantica.*` 内部模块的导入只能出现在 `semantica/workbench/kernel/` 之下（AST 导入门）——所以文本生成的内核调用放在 `kernel/text_generate.py`。
 - 仓库工程规范：惰性导入；测试按模块运行、不全量 `pytest`；提交信息用 Conventional Commits；环境用 `uv`。
 - **测试纪律**：大模型与决策模型的调用在测试里全部模拟，并含「敌意假模型」；真实模型只用于演示。
@@ -195,13 +196,13 @@ spec-kitty agent action implement WP31 --agent zcode
   1. `semantica/workbench/services/text_generation.py`：把流程编排为一次 `kind: "dual_model"` 的运行（`RunKind` 已含），步骤为：读取文档并探测 → 生成草稿 → 确定性质量门 → 独立审计（四维度）→ 交叉复核与辩论（有上限）→ 一致则自动通过 / 分歧则等待终裁。每一步声明 `reentrant` 与 `safe_point`；发起经 `POST /api/projects/{id}/runs`，或由 `routes/text_generation.py` 提供薄封装 `POST /api/projects/{id}/text-generation`（请求 `{source_id, generator?, auditor?}` → `202`，形态同 `RunAccepted`）。
   2. 模型配置：生成者与审计者各自一组 `{provider, model}`；密钥只从环境变量读，不落库、不写日志、不进审计正文。
   3. 自动通过的结果是一个新的草稿快照（L1 可逆写：更新当前草稿指针，可撤销）——**不是发布**；留痕：判断记录、审计事件、运行事件与审计报告工件。
-  4. 分歧：运行停下并出现在「需要你」。用哪种既有的暂停机制由实现者实测后决定（两个候选与已知约束见 Notes），不新增运行状态值。
-  5. 终裁入口（两个候选，与上一步配套）：(a) 走既有的提案机制——分歧时创建一张提案「按审计意见返工」，双方证据写进提案的 `what`、`impact`、`basis`，「批准」即采纳审计者、「拒绝」即采纳生成者；端点就是 WP15 的 `POST /api/proposals/{id}/approve` 与 `/reject`，决定记录与审计天然留痕，本包不新增审批类端点。(b) 专用的 `POST /api/runs/{id}/arbitrate`（请求 `{decision: accept_generator|accept_auditor, issue_ids, note}`）——它属于审批类端点，**不经模型**、不注册给模型的工具目录，只被手写的终裁界面调用，并自己写齐终裁记录（终裁人、时刻、结论、所针对的分歧条目、双方证据引用、`assurance: "local"`）与审计事件。两条路都按结论把结果落为草稿快照或回到「需返工」。查询 `GET /api/runs/{id}/dual-model` 返回报告、各轮记录、生成者回应与终裁状态。
-  6. 存储：报告与各轮记录作为工件保存。选 (a) 时不需要新表；选 (b) 且需要专用的终裁记录表时，新增迁移文件 `semantica/workbench/db/migrations/002_dual_model_arbitration.sql`（允许清单外的小改动，见 Files）。
-  7. 测试 `tests/workbench/services/test_text_generation_service.py`、`tests/workbench/routes/test_text_generation.py`：终裁前没有任何草稿落盘；终裁后记录齐全且可经审计检索查到；`decision` 不在枚举内被拒（仅 (b)）；终裁只能做一次。
-- **Files**: `semantica/workbench/services/text_generation.py`、`semantica/workbench/routes/text_generation.py`、`tests/workbench/services/test_text_generation_service.py`、`tests/workbench/routes/test_text_generation.py`。允许清单外的小改动：`semantica/workbench/db/migrations/002_dual_model_arbitration.sql`（仅在选用专用终裁记录表时新增），理由：`data-model.md` 没有终裁记录实体，WP02 约定后续工作包只加表时新增 `002_*.sql`；走提案机制时决定记录已经够用，不要新建这张表。
+  4. 分歧（机制已定，见 `data-model.md` Entity 30 与 `plan.md` IC-13）：确定性质量门不通过时不进入交叉复核；两模型在**核心规则**（`kernel/quality.py` 里严重级别为错误的断言）上不一致即构成分歧——运行在「应用生成结果」这一步之前照常暂停（WP16 的 `StepGate`），出一张 `kind = action`、动作类为 `adjudicate` 的提案（默认风险策略：L2、所需角色评审者、不可委托，见 WP03），双方证据写进提案的 `what`、`impact`、`basis`（`basis.dispute` 逐条列出分歧点、双方结论与概率、证据引用）；运行进入 `waiting_approval`，出现在「需要你」里。不新增运行状态值。
+  5. 终裁：人在审批卡（WP21）上三选一——接受生成者 / 接受审计者 / 都不接受；提交走 WP15 的 `POST /api/proposals/{id}/approve`，选择写在决定记录的 `params.choice`（`accept_generator` | `accept_auditor` | `reject_both`），`note` 写理由；同一事务里写一条只增不改的终裁记录（Entity 30：分歧条目、结论、理由、终裁人、时刻）与审计事件。执行凭 WP15 的一次性执行授权，由唯一的执行函数调用本包注册的被批准动作 `adjudicate`（`register_action`）——按结论把结果落为草稿快照（接受生成者）或回到「需返工」（其余两种）；终裁前不产生任何自动结果；终裁人不能是发起者。不新增审批类端点。查询 `GET /api/adjudications/{id}` 返回终裁记录；`GET /api/runs/{id}/dual-model` 返回报告、各轮记录、生成者回应与终裁状态。
+  6. 存储：报告与各轮记录作为工件保存；终裁记录表已由 WP02 的 `001_init.sql` 按 Entity 30 建好，本包默认不新增迁移——实现中若发现确有缺列，新增 `semantica/workbench/db/migrations/031_dual_model.sql`（本包归属清单里已有）并在活动日志记录理由。
+  7. 测试 `tests/workbench/services/test_text_generation_service.py`、`tests/workbench/routes/test_text_generation.py`（全部用假模型与固定概率的假决策服务）：质量门不通过时不进入交叉复核；终裁前没有任何草稿落盘；三种结论各自的落点；`params.choice` 不在枚举内被拒；终裁只能做一次；发起者不能终裁；默认策略里没有 `adjudicate` 动作类时运行停下并明确报错，而不是跳过终裁。
+- **Files**: `semantica/workbench/services/text_generation.py`、`semantica/workbench/routes/text_generation.py`、`semantica/workbench/db/migrations/031_dual_model.sql`（仅在确有缺列时）、`tests/workbench/services/test_text_generation_service.py`、`tests/workbench/routes/test_text_generation.py`。允许清单外的小改动：WP21 的审批卡为 `adjudicate` 动作显示三选一（`workbench/src/features/console/approval/**`，一个分支加文案；本包已声明依赖 WP21），理由：终裁入口就是审批卡，不另造审批界面。
 - **Parallel?**: 否——依赖 T172 与 T173。
-- **Notes**: 分歧时进入哪种暂停状态、终裁走哪个入口，规划文档没有规定。两个候选的已知约束：(a) 提案机制——运行须经 WP16 的 `StepGate` 停在该步骤之前，前提是策略文件把这一步定为需批准（策略由人编辑，本包不改；默认策略里没有这一项时在活动日志记录并交调度者裁决）；批准人不能是作者、须持 `required_role`。(b) 转人工——WP16 的 `handoff(run_id, seq)` 只对失败的步骤开放，用它就得先把该步骤记为失败，语义是否可接受由实现者判断。无论选哪个，都要满足：(1) 不新增 `RunStatus` 取值；(2) 终裁前不产生任何自动结果；(3) 终裁请求与双方证据、终裁人、时刻、结论持久化并可经审计检索；(4) 出现在「需要你」里并经项目流事件通知；(5) 终裁只能做一次。终裁是否要求换一把密钥由实现者按职责分离的精神决定并写进活动日志。
+- **Notes**: 分歧的暂停与终裁都走既有机制：暂停靠 WP16 的 `StepGate`（前提是策略文件把这一步定为需批准——`adjudicate` 是内置动作类，WP03 的默认策略里有它；策略由人编辑，本包不改）；终裁靠 WP15 的批准接口与执行函数；终裁人不能是发起者、须持评审者角色。五条约束照旧成立：(1) 不新增 `RunStatus` 取值；(2) 终裁前不产生任何自动结果；(3) 终裁请求与双方证据、终裁人、时刻、结论持久化并可经审计检索；(4) 出现在「需要你」里并经项目流事件通知；(5) 终裁只能做一次。
 - **验证**: `pytest tests/workbench/services/test_text_generation_service.py tests/workbench/routes/test_text_generation.py -q`；把「分歧时停下」改成直接采纳生成者后，「分歧进入人工终裁」用例必须变红。
 
 ### Subtask T175 – `AuditReport` 产物卡片
@@ -224,7 +225,7 @@ spec-kitty agent action implement WP31 --agent zcode
 - **Steps**:
   1. `workbench/src/features/generation/text/TextGenerationPage.tsx`，路由 `/projects/{id}/generation/text`：选择已登记的文本类来源（需求文档或业务描述，只传标识符）、生成者与审计者的提供商与模型（或勾选「假模型（演示用）」）→ 发起运行 → 在任务台或右侧侧板看轨迹。
   2. `workbench/src/features/generation/audit/DualModelReview.tsx`：运行结束后显示 `AuditReport` 卡片（T175）、每一轮的《辩护与修订说明》（修正了什么、辩护了什么）、交叉复核结论。
-  3. 终裁界面：分歧时出现终裁请求——逐条分歧点并列显示审计者的意见与证据、生成者的回应与证据；动作是「采纳审计者」「采纳生成者」（走提案机制时就是审批卡上的「批准并继续」与「拒绝」，卡片正文并列显示双方证据），按钮旁用文字说明后果；可填备注。提交后显示「已由〈身份〉于〈时刻〉终裁」。终裁请求出现时焦点落在标题，不在主按钮上。
+  3. 终裁界面：复用 WP21 的审批卡（本包已声明依赖 WP21）——为 `adjudicate` 动作显示三选一：逐条分歧点并列显示审计者的意见与证据、生成者的回应与证据；动作是「采纳审计者」「采纳生成者」「都不接受」，按钮旁用文字说明后果；可填备注。提交后显示「已由〈身份〉于〈时刻〉终裁」。终裁请求出现时焦点落在标题，不在主按钮上。
   4. 草稿里的类与属性能点开看到来源依据（定位到文档的段落）。
   5. 页面路由在 WP04 的 `router.tsx` 登记；文案两种语言同时加；组件测试放 `workbench/tests/generation/`。
 - **Files**: `workbench/src/features/generation/text/**`、`workbench/src/features/generation/audit/**`、`workbench/tests/generation/**`。允许清单外的小改动：`workbench/src/router.tsx` 与 `workbench/src/i18n/{en,zh}.json`，理由：页面路由与文案键只能在这两处登记。

@@ -8,12 +8,12 @@ dependencies:
 - WP19
 - WP20
 requirement_refs:
-- C-009
+- FR-122
 - FR-010
 - FR-112
-- FR-122
-- FR-124
 - NFR-012
+- C-009
+- FR-124
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
@@ -240,7 +240,7 @@ spec-kitty agent action implement WP23 --agent zcode
   5. `tests/workbench/agent/test_term_suggest.py`：人工条目优先；自动条目可被人工覆盖；低于阈值进待确认；服务不可用时不报错（只返回不带概率的确定性候选，或空列表——二选一，全包一致）；撤销后术语映射回到采用前的状态并产生新快照。
 - **Files**: `semantica/workbench/agent/term_suggest.py`、`workbench/src/features/suggestions/**`、`workbench/tests/suggestions/**`、`tests/workbench/agent/test_term_suggest.py`。允许清单外的小改动：`semantica/workbench/routes/terms.py`（把预留位置接到本模块，并增加采纳与撤销的路由），理由：WP13 明确把建议接口留给本包；`workbench/src/features/ontology/**`（挂载面板），理由：术语映射页是 WP14 的文件；`workbench/src/i18n/**`，理由：文案必须走国际化；`contracts/rest-api.md` 与 `contracts/openapi.yaml`（补上采纳与撤销的接口），理由：契约里只有读取建议的端点，实现与契约必须一致。
 - **Parallel?**: 是——与 T131、T133 并行。
-- **Notes**: 契约只定义了读取建议的端点，采纳、自动采用与撤销的写接口未定义——路由命名由实现者定并补进 `contracts/rest-api.md`，判定标准：自动条目永远能被人工条目覆盖；撤销后回到采用前并产生新快照；每次采用或撤销都能回看对应的判断记录。术语来源的取值在两份契约里不一致：`contracts/rest-api.md`（草案 5）写作 `manual` 或 `auto`，而 `data-model.md` 的 Entity 3 与 `contracts/openapi.yaml` 的 `TermMap` 是 `human` 或 `auto`——以 WP13 的实际实现为准，并把不一致记入活动日志。建议面板里的「自动」标记先用文字标签、不靠颜色区分；WP24 交付统一的「AI」来源标记后再替换（本包不依赖 WP24）。WP14 不在本包的声明依赖里：开工时若它的术语映射页尚未合并，建议面板先用组件测试驱动（传入建议列表与回调），挂载那一步与 `e2e/term-suggest.spec.ts` 等 WP14 合并后再做，并记入活动日志；补齐之前不得标记完成。
+- **Notes**: 采纳与撤销走契约里已有的人工命名接口：采纳即 `PUT /api/projects/{id}/terms/{kind}/{source_name}`（记为人工权威，`origin = "human"`），撤销即对同一路径 `DELETE`（回到自动条目）。判定标准：自动条目永远能被人工条目覆盖；撤销后回到采用前并产生新快照；每次采用或撤销都能回看对应的判断记录。术语来源的取值是 `human` / `auto`（`data-model.md` Entity 3；契约文字已对齐），以 WP13 的实现为准。建议面板里的「自动」标记先用文字标签、不靠颜色区分；WP24 交付统一的「AI」来源标记后再替换（本包不依赖 WP24）。WP14 不在本包的声明依赖里：开工时若它的术语映射页尚未合并，建议面板先用组件测试驱动（传入建议列表与回调），挂载那一步与 `e2e/term-suggest.spec.ts` 等 WP14 合并后再做，并记入活动日志；补齐之前不得标记完成。
 - **验证**: `pytest tests/workbench/agent/test_term_suggest.py -q`；先给一个名字做人工命名再跑建议，若它仍出现在建议里，用例必须变红。
 
 ### Subtask T133 – 调试接口、判断留痕界面、评测集与端到端

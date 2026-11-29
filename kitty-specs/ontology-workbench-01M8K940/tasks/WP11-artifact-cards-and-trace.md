@@ -7,15 +7,15 @@ dependencies:
 - WP09
 - WP10
 requirement_refs:
-- C-003
 - FR-073
 - FR-074
 - FR-079
 - FR-102
 - FR-109
-- FR-124
 - NFR-005
 - NFR-010
+- C-003
+- FR-124
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
@@ -219,7 +219,7 @@ spec-kitty agent action implement WP11 --agent zcode
 
 - **Purpose**: 运行视图打开时取到的快照必须自洽（运行、步骤、工具调用、线程消息与水位带同一个事件编号）；产物链接要能看到脱敏后的预览（NFR-010）。
 - **Steps**:
-  1. `semantica/workbench/routes/runs.py`：`GET /api/runs/{id}` 返回运行快照 `{ run, as_of_seq, steps, tool_calls, proposal, thread: { id, last_event_seq, messages } }`，在一个读事务里读取——`contracts/sse-events.md` §快照、折叠与事件自足规定打开运行时的快照包含运行、步骤、当前提案、线程消息与其水位，全部带同一个 `as_of_seq`（M1 没有审批，`proposal` 恒为空）；`GET /api/runs/{id}/steps` 与 `GET /api/runs/{id}/tool-calls` 分别返回步骤数组与工具调用数组（`args` 已脱敏）。均为 L0。
+  1. `semantica/workbench/routes/runs.py`：`GET /api/runs/{id}` 返回运行快照 `{ run, as_of_seq, steps, tool_calls, proposal, thread: { id, last_event_seq, messages } }`，在一个读事务里读取——`contracts/sse-events.md` §快照与折叠函数规定打开运行时的快照包含运行、步骤、当前提案、线程消息与其水位，全部带同一个 `as_of_seq`（M1 没有审批，`proposal` 恒为空）；`GET /api/runs/{id}/steps` 与 `GET /api/runs/{id}/tool-calls` 分别返回步骤数组与工具调用数组（`args` 已脱敏）。均为 L0。
   2. 发起生成的入口（跨包缺口，见 Risks）：在同一文件提供 M1 最小版的 `POST /api/projects/{id}/runs`——只接受 `kind = generate`；`params` 只含标识符（来源标识符列表与频次门槛），出现路径即 400；`trigger` 取 `page` 或 `api`；`preview_plan` 为真时返回 400（M1 没有计划预览）；成功返回 `202 { run_id, status, plan_id, thread_id }`。在活动日志标注「M1 临时入口，待 WP19 接管」。
   3. `semantica/workbench/routes/artifacts.py`：`GET /api/artifacts/{hash}` → `{ artifact_hash, kind, title, columns, rows, truncated, total_rows, redacted }`：最多 6 行；脱敏复用 WP08 来源探测所用的同一套规则（不另写一份）；列由 `kind` 决定（取值以 WP08 写入的为准，未知类型按通用键值渲染并注明类型）；找不到返回 404。
   4. `tests/workbench/routes/test_runs.py`：快照各部分带同一个 `as_of_seq`；不存在的运行 404；创建端点对非 `generate`、带路径的 `params`、`preview_plan` 均拒绝；不带密钥 401。`tests/workbench/routes/test_artifacts.py`：6 行上限、「另外 N 条」的 N 等于 `total_rows` 与返回行数之差、敏感字段被脱敏且 `redacted` 为真、未知 `kind` 不崩。

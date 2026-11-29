@@ -6,11 +6,11 @@ dependencies:
 - WP19
 - WP22
 requirement_refs:
-- FR-079
 - FR-113
 - FR-114
-- FR-124
+- FR-079
 - NFR-006
+- FR-124
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.

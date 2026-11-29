@@ -9,9 +9,9 @@ dependencies:
 - WP31
 - WP32
 requirement_refs:
-- FR-093
 - FR-117
 - FR-124
+- FR-093
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
@@ -103,7 +103,7 @@ Use language identifiers in code blocks: ````python`,````bash`
 
 硬性约束：
 
-- **开闭原则（C-001）**：只新增文件，不改任何产品代码与其他工作包的测试；允许触碰的既有文件只有 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（本包不动它们）。路径白名单：`tests/workbench/**`、`workbench/**`、`kitty-specs/ontology-workbench-01M8K940/**`。
+- **开闭原则（C-001）**：只新增文件，不改任何产品代码与其他工作包的测试；允许触碰的既有文件只有 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（本包不动它们）。路径白名单（计划 I-7）：`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/ontology-workbench-01M8K940/**`、`.kittify/memory/available_tooling.md`、`.kittify/config.yaml`。
 - **发现缺陷不在本包修**：记入验收记录（未通过 + 复现步骤 + 归属工作包），交调度者安排返工；返工合并后重跑本包的检查。
 - **诚实（C-003）**：结论只有通过、未通过、受阻三种；没测的写「未测」并归入受阻，不写成通过；「受阻」要写明受阻的决策或条件与解除条件。
 - 仓库工程规范：测试按模块运行、不全量 `pytest`（仓库已知有跨测试状态污染；本包的一致性脚本按命令分组运行）；提交信息用 Conventional Commits；环境用 `uv`。
@@ -183,6 +183,7 @@ spec-kitty agent action implement WP33 --agent zcode
   3. 守卫：`pytest tests/workbench/guard -q` 全部通过（上游零改动、分层导入门、审计防篡改、执行导入门）；各做一次变异验证并记入活动日志（评审者自己再跑一次）。
   4. 分发链路：重跑 `pytest tests/workbench/test_packaging.py -q`（源码包 → 解包 → wheel → 解包 → 断言入口脚本、静态与数据文件齐全；`uv lock --check`）；本地构建后在一个干净的虚拟环境里安装该 wheel，确认 `semantica-workbench --help` 可用、终端用户无需 Node.js。
   5. 兼容性（NFR-008：Python 3.11–3.13 与 macOS/Linux）：本机只验其一，其余如实标「未测」或「受阻」，不写成通过。
+  6. 覆盖率门槛（NFR-005：后端新增代码分支覆盖率 ≥ 90%）：用仓库已有的 `pytest-cov` 跑 `pytest tests/workbench -q -m "not e2e and not perf" --cov=semantica.workbench --cov-branch --cov-fail-under=90 --no-cov-on-fail`，结果写进验收记录；低于 90% 如实标「未达标」并列出缺口文件，不调低门槛。
 - **Files**: `tests/workbench/acceptance/upstream_baseline.json`、`tests/workbench/acceptance/check_upstream_parity.py`、`kitty-specs/ontology-workbench-01M8K940/acceptance/upstream_parity.md`。
 - **Parallel?**: 是——与 T182、T184 并行。
 - **Notes**: 不要为了「一致」去修既有测试——那是上游的文件；差异一律如实列出并交调度者。

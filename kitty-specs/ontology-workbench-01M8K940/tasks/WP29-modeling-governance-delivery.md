@@ -2,8 +2,11 @@
 work_package_id: WP29
 title: 建模治理与交付：命名、模块、需求、对齐词表、交付包与文档
 dependencies:
+- WP04
 - WP08
 - WP15
+- WP21
+- WP22
 requirement_refs:
 - FR-060
 - FR-061
@@ -142,7 +145,7 @@ Use language identifiers in code blocks: ````python`,````bash`
 
 硬性约束：
 
-- **开闭原则（C-001）**：只新增文件；允许触碰的既有文件只有 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（本包不需要动它们）。路径白名单：`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/ontology-workbench-01M8K940/**`。
+- **开闭原则（C-001）**：只新增文件；允许触碰的既有文件只有 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（本包不需要动它们）。路径白名单（计划 I-7）：`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/ontology-workbench-01M8K940/**`、`.kittify/memory/available_tooling.md`、`.kittify/config.yaml`。
 - **依赖最小化（C-005）**：不引入对象关系映射、迁移框架或消息队列；本包不新增任何第三方依赖（解析词表只用核心已有的 rdflib 与标准库）。
 - 仓库工程规范：惰性导入；测试按模块运行、不全量 `pytest`；提交信息用 Conventional Commits；环境用 `uv`。
 - **审批类端点不经模型**：交付的发起、提案的提交与批准只被手写的页面控件调用，不出现在模型的工具目录里；模型可调用的任何工具都不接受路径参数（词表检索只接受词表标识符）。
@@ -153,6 +156,8 @@ Use language identifiers in code blocks: ````python`,````bash`
 - 本包的「治理」是**建模治理**（命名、模块、需求、对齐），不是 WP28 的治理页（权限清单、预算、逐步放权、审计检索）。侧栏与页面标题要区分开。
 
 **本包不做**：导出核心与两道核对（WP07）、序列化下载接口（WP08）；提案状态机、审批与执行函数（WP15）及其界面（WP21、WP22）；能力题的登记与核对（WP25、WP26）；到 Explorer 的深链与 MCP 出口（WP32）；权限、预算、放权与审计检索页（WP28）。
+
+- 界面依赖（本包已声明）：页面挂进 WP04 的应用壳（路由登记在 `router.tsx`、文案在 i18n）；演示第 9 步的「批准」在 WP21 的审批卡上完成，管理台侧板由 WP22 提供。
 
 ## Branch Strategy
 
@@ -178,10 +183,10 @@ spec-kitty agent action implement WP29 --agent zcode
   1. `semantica/workbench/services/modeling_governance.py`：每个项目一份治理配置，分四节——`namespaces`（前缀 → IRI）、`naming_conventions`（类、属性、个体各自的命名规则说明与正则）、`modules`（模块名 → 包含的类与属性标识）、`imports`（来自当前草稿规范形态的 `imports[]`，只读展示）。接口 `get_governance(project_id)`、`put_governance(project_id, section, payload, identity)`。
   2. 保存是可逆写（L1）：写审计；`imports` 一节不接受直接写入（返回 400 并说明导入关系经草稿编辑修改）。
   3. 命名规范用于展示与核对，不用于阻断：`check_naming(project_id, snapshot_id)` 对快照里的类与属性名逐一对照正则，返回不合规清单（规格只要求「维护」，没有要求强制）。
-  4. 存储：新表 `modeling_governance`（项目、节、内容 JSON、更新人、更新时刻），迁移文件 `semantica/workbench/db/migrations/002_modeling_governance.sql`（允许清单外的小改动，见 Files；不改 `001_init.sql`）。
+  4. 存储：新表 `modeling_governance`（项目、节、内容 JSON、更新人、更新时刻），表已由 WP02 的 `001_init.sql` 按 `data-model.md` Entity 28 建好；确有缺列时才新增迁移文件 `semantica/workbench/db/migrations/029_governance_delivery.sql`（本包归属清单里已有，不改 `001_init.sql`）。
   5. `semantica/workbench/routes/modeling_governance.py`：`GET /api/projects/{id}/governance/modeling`、`PUT /api/projects/{id}/governance/modeling/{section}`、`GET /api/projects/{id}/governance/modeling/naming-check?snapshot_id=…`。
   6. 测试 `tests/workbench/services/test_modeling_governance_service.py`、`tests/workbench/routes/test_modeling_governance.py`（路由测试同时覆盖 T162、T163 的端点）。
-- **Files**: `semantica/workbench/services/modeling_governance.py`、`semantica/workbench/routes/modeling_governance.py`、`tests/workbench/services/test_modeling_governance_service.py`、`tests/workbench/routes/test_modeling_governance.py`。允许清单外的小改动：`semantica/workbench/db/migrations/002_modeling_governance.sql`（新增迁移文件），理由：`data-model.md` 没有为治理配置定义实体，WP02 的 `001_init.sql` 因此没有这张表，而 WP02 约定「后续工作包只加表时才新增 `002_*.sql`，不改 `001`」。
+- **Files**: `semantica/workbench/services/modeling_governance.py`、`semantica/workbench/routes/modeling_governance.py`、`tests/workbench/services/test_modeling_governance_service.py`、`tests/workbench/routes/test_modeling_governance.py`。迁移文件（同上）：`semantica/workbench/db/migrations/029_governance_delivery.sql`（新增迁移文件），理由：`data-model.md` 没有为治理配置定义实体，WP02 的 `001_init.sql` 因此没有这张表，而 WP02 约定「后续工作包只加表时才新增 `002_*.sql`，不改 `001`」。
 - **Parallel?**: 是——与 T162、T163、T164 互不相干。
 - **Notes**: 迁移文件名带本包语义的前缀，避免与并行工作包新增的迁移文件同名（迁移器按文件名顺序执行）。合并时若发现文件名撞车，后合并者改名并在活动日志记录。
 - **验证**: `pytest tests/workbench/services/test_modeling_governance_service.py tests/workbench/routes/test_modeling_governance.py tests/workbench/test_migrations.py -q`；把迁移文件从目录里移走后，服务测试必须因表不存在而变红。
@@ -190,12 +195,12 @@ spec-kitty agent action implement WP29 --agent zcode
 
 - **Purpose**: 把「为什么要建这个本体」记下来，并逐条对到可以用本体核对的能力题上。
 - **Steps**:
-  1. `semantica/workbench/repositories/requirements.py` 与新表 `requirements`（编号、标题、描述、状态、创建人、创建时刻）、关联表 `requirement_competencies`（需求编号 ↔ 能力题编号）；迁移文件 `002_requirements.sql`。
+  1. `semantica/workbench/repositories/requirements.py` 与新表 `requirements`（编号、标题、描述、状态、创建人、创建时刻）、关联表 `requirement_competencies`（需求编号 ↔ 能力题编号）；同一张迁移文件 `029_governance_delivery.sql`（表本身已由 `001_init.sql` 按 Entity 26 建好）。
   2. `semantica/workbench/services/requirements.py`：`create_requirement`、`list_requirements`、`link_competency(requirement_id, question_id)`、`unlink_competency`。被关联的能力题编号必须存在于 WP25 的 `repositories/capabilities.py`，否则 400；删除需求时级联删除关联。
   3. 路由（放在 `routes/modeling_governance.py`）：`GET`/`POST /api/projects/{id}/requirements`、`PATCH /api/projects/{id}/requirements/{requirement_id}`、`PUT /api/projects/{id}/requirements/{requirement_id}/competencies`。
   4. 列表接口带每条需求关联的能力题数量与最新的核对结论（只读聚合：结论来自 WP25 的核对结果，本包不重算）。
   5. 测试放在 `tests/workbench/services/test_requirements_service.py` 与 `tests/workbench/routes/test_modeling_governance.py`：登记、关联、关联不存在的题被拒、重启后关联仍在。
-- **Files**: `semantica/workbench/services/requirements.py`、`semantica/workbench/repositories/requirements.py`、`tests/workbench/services/test_requirements_service.py`。允许清单外的小改动：`semantica/workbench/db/migrations/002_requirements.sql`，理由同 T161。
+- **Files**: `semantica/workbench/services/requirements.py`、`semantica/workbench/repositories/requirements.py`、`tests/workbench/services/test_requirements_service.py`。迁移文件（已在本包归属清单里，仅在 `001_init.sql` 之外确有缺列时新增）：`semantica/workbench/db/migrations/029_governance_delivery.sql`，理由同 T161。
 - **Parallel?**: 是——与 T161、T163、T164 并行。
 - **Notes**: 标识符用 ULID（契约约定）。需求编号一经产生不再变，供能力题页与交付文档引用。
 - **验证**: `pytest tests/workbench/services/test_requirements_service.py -q`；把「能力题必须存在」的校验去掉后，「关联不存在的能力题被拒」用例必须变红。
@@ -204,13 +209,13 @@ spec-kitty agent action implement WP29 --agent zcode
 
 - **Purpose**: 回答「我的类等于外部词汇的哪个概念」，并把对齐关系持久化；检索时只把摘要送进浏览器。
 - **Steps**:
-  1. `semantica/workbench/repositories/alignments.py` 与新表 `alignments`（本方类型与标识、外部词表、外部 IRI、关系、依据说明、创建人、创建时刻）；关系取自一份封闭清单（等于 / 约等于 / 上位 / 下位，对应 SKOS 的映射语义）；迁移文件 `002_alignments.sql`。
+  1. `semantica/workbench/repositories/alignments.py` 与新表 `alignments`（本方类型与标识、外部词表、外部 IRI、关系、依据说明、创建人、创建时刻）；关系取自一份封闭清单（等于 / 约等于 / 上位 / 下位，对应 SKOS 的映射语义）；同一张迁移文件 `029_governance_delivery.sql`（表本身已由 `001_init.sql` 按 Entity 27 建好）。
   2. `semantica/workbench/services/alignment.py`：`create_alignment`、`list_alignments(project_id, local_identifier?)`、`search_vocabulary(vocabulary, label, limit, offset)`。
   3. 词表来源是仓库内 `ontology_models/`（FIBO、OMG Commons、Schema.org；位置与规模见 `research.md` R8）。检索**按模块懒加载**：先读模块摘要，再只解析命中的模块文件；结果分页，每条只返回 IRI、标签（含中文标签）、所属模块与一句话定义；**只把摘要送进浏览器**（R-8）。
   4. 文件访问沿用 WP08 的来源路径纪律：只允许仓库根之下的常规文件，每次打开重新校验；接口不接受用户提供的路径，只接受词表标识符。
   5. 路由（放在 `routes/modeling_governance.py`）：`GET`/`POST /api/projects/{id}/alignments`、`DELETE /api/projects/{id}/alignments/{alignment_id}`、`GET /api/vocabularies`、`GET /api/vocabularies/{vocabulary}/search?label=…&offset=…&limit=…`。
   6. 测试 `tests/workbench/services/test_alignment_service.py`：登记后子进程 `SIGKILL` 再启动（复用 WP02 的重启辅助）仍可检索；分页正确；未命中的模块文件没有被打开（用可计数的打开钩子断言）。
-- **Files**: `semantica/workbench/services/alignment.py`、`semantica/workbench/repositories/alignments.py`、`tests/workbench/services/test_alignment_service.py`。允许清单外的小改动：`semantica/workbench/db/migrations/002_alignments.sql`（理由同 T161）；`semantica/workbench/kernel/align.py`（仅当实现需要导入 `semantica.*` 内部模块时——`plan.md` 的结构里有这个文件，但没有任何工作包认领），理由：分层导入门只允许在 `kernel/` 之下导入内部模块。
+- **Files**: `semantica/workbench/services/alignment.py`、`semantica/workbench/repositories/alignments.py`、`tests/workbench/services/test_alignment_service.py`。迁移文件（已在本包归属清单里，仅在 `001_init.sql` 之外确有缺列时新增）：`semantica/workbench/db/migrations/029_governance_delivery.sql`（理由同 T161）；`semantica/workbench/kernel/align.py`（仅当实现需要导入 `semantica.*` 内部模块时——`plan.md` 的结构里有这个文件，但没有任何工作包认领），理由：分层导入门只允许在 `kernel/` 之下导入内部模块。
 - **Parallel?**: 是——与 T161、T162、T164 并行。
 - **Notes**: 解析词表的代码放哪里由实现者按一条标准决定：需要导入 `semantica.*` 内部模块就只能放 `kernel/align.py`；只用 rdflib 与标准库可以留在 `services/alignment.py`。不要为此引入新的第三方依赖。
 - **验证**: `pytest tests/workbench/services/test_alignment_service.py -q`；把检索改成启动时整体载入 FIBO 全量后，「未命中的模块没有被打开」用例必须变红。

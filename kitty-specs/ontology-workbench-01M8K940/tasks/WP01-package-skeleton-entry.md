@@ -3,13 +3,13 @@ work_package_id: WP01
 title: 包骨架、入口、打包与守卫测试
 dependencies: []
 requirement_refs:
-- C-001
-- C-005
-- C-006
 - FR-090
 - FR-093
 - NFR-007
 - NFR-008
+- C-001
+- C-005
+- C-006
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
@@ -132,7 +132,7 @@ Use language identifiers in code blocks: ````python`,````bash`
 
 - **开闭原则（C-001）**：允许触碰的既有文件只有三处——`pyproject.toml`（新增一个控制台入口、一个可选依赖组、一行包数据模式）、`uv.lock`（`uv lock` 重新生成，差异必须是纯新增）、`MANIFEST.in`（新增一行）。其余全部是新增文件，落在 `semantica/workbench/` 与 `tests/workbench/`。**不改**上游 `.gitignore`，**不新增**持续集成文件（用户已确认不接入上游 CI 与发布构建，决策 D-CI）。
 - **核心依赖不得增加**（仓库测试钉死为 22 个）：`fastapi`、`uvicorn` 等一律进 `[project.optional-dependencies]` 的 `workbench` 组；只加本包用到的。
-- **上游零改动的基线**：`5795ba505800a65343704a1c8daeb8a7125a7f03`（`main` 的当前提交，也是本分支的分叉点）。允许清单：`pyproject.toml`、`uv.lock`、`MANIFEST.in`、`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/**`。
+- **上游零改动的基线**：`5795ba505800a65343704a1c8daeb8a7125a7f03`（`main` 的当前提交，也是本分支的分叉点）。允许清单（与计划 I-7 一致）：`pyproject.toml`、`uv.lock`、`MANIFEST.in`、`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/**`、`.kittify/memory/available_tooling.md`、`.kittify/config.yaml`。
 - **前端构建产物的位置**：包内 `semantica/workbench/static/`（由 WP04 的构建写入，不入库）。**不能**是 `semantica/static/workbench/`——Explorer 的构建会清空 `semantica/static/`。
 - 仓库工程规范：惰性导入（入口模块顶层不导入重量级依赖）、可选依赖要有守护、测试按模块运行、提交信息用 Conventional Commits、环境用 `uv`。
 - 所有夹具与文档不使用真实企业名、真实单号（C-004）。
@@ -203,12 +203,12 @@ spec-kitty agent action implement WP01 --agent zcode
 - **Purpose**: 让「相对约定基线，允许清单之外没有任何路径被改动」成为一条会失败的检查。
 - **Steps**:
   1. `tests/workbench/guard/baseline.json`：写死基线提交号 `5795ba505800a65343704a1c8daeb8a7125a7f03` 与允许清单（见上文）。
-  2. `tests/workbench/guard/test_upstream_untouched.py`：`git diff --name-status <基线> HEAD` 加上未跟踪文件，任何不在允许清单内的路径（含新增）都失败，错误信息列出路径。
+  2. `tests/workbench/guard/test_upstream_untouched.py`：比对**已提交的树**——`git diff --name-status <基线> HEAD`（新增文件一旦提交就在其中，绕不过去）；任何不在允许清单内的路径都失败，错误信息列出路径。不检查工作区的未提交改动与未跟踪文件（I-7：比对对象是已提交的树，不受未提交改动影响；开发者的本地文件不该让守卫变红）。
   3. 变异验证：在临时目录里对允许清单外的路径造一个改动，调用同一个判定函数，断言它报告该路径。
 - **Files**: `tests/workbench/guard/baseline.json`、`tests/workbench/guard/test_upstream_untouched.py`。
 - **Parallel?**: 是——与 T002、T003、T005 互不相干。
-- **Notes**: 比对的是**已提交的树**与写死的基线；未跟踪的新文件也要检查（否则新增文件能绕过）。基线号只在这个文件里出现一次。
-- **验证**: `pytest tests/workbench/guard/test_upstream_untouched.py -q` 通过；把允许清单改空后必须变红（当前分支有 `kitty-specs/**` 与三处既有文件的改动）。
+- **Notes**: 比对的是**已提交的树**与写死的基线，不看工作区的未提交改动；新增文件只要提交了就会被比对到。基线号只在这个文件里出现一次。
+- **验证**: `pytest tests/workbench/guard/test_upstream_untouched.py -q` 通过；把允许清单改空后必须变红（当前分支有 `kitty-specs/**`、两份 `.kittify` 文件与三处既有文件的改动）。
 
 ### Subtask T005 – 守卫二：分层导入门与测试基座
 

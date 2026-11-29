@@ -6,11 +6,11 @@ dependencies:
 - WP23
 - WP25
 requirement_refs:
-- C-003
 - FR-021
 - FR-031
 - FR-032
 - FR-073
+- C-003
 - FR-124
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
@@ -123,7 +123,7 @@ Use language identifiers in code blocks: ````python`,````bash`
 
 硬性约束：
 
-- **开闭原则（C-001）**：只新增文件；允许触碰的既有文件只有 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（本包预计不需要动它们；若确需新增依赖，先在活动日志写理由并 `uv lock`）。路径白名单：`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/ontology-workbench-01M8K940/**`。
+- **开闭原则（C-001）**：只新增文件；允许触碰的既有文件只有 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（本包预计不需要动它们；若确需新增依赖，先在活动日志写理由并 `uv lock`）。路径白名单（计划 I-7）：`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/ontology-workbench-01M8K940/**`、`.kittify/memory/available_tooling.md`、`.kittify/config.yaml`。
 - 仓库工程规范：路由模块惰性导入重量级依赖；可选依赖（SHACL 引擎）要有守护而不是 `ImportError` 堆栈；测试按模块运行、不全量 `pytest`；提交信息用 Conventional Commits；环境用 `uv`。
 - **诚实（C-003）**：导入只覆盖类与属性这一层，其余三元组按五个封闭类别如实列出（`restriction`、`external_reference`、`annotation_other`、`axiom_other`、`individual`），清单里没有「其他」；引用了文件外类或数据类型的关系计入 `external_reference` 并显示告警；落不进判定树即导入失败，不把差额写成「可解释」。
 - 所有夹具、截图与文档不使用真实企业名、真实单号（C-004）。FIBO 切片与 EPCIS 样例是仓库内既有资产，可直接引用。
@@ -174,9 +174,10 @@ spec-kitty agent action implement WP26 --agent zcode
   3. 进入页面时读 `GET /api/health` 的 SHACL 能力位：为 false 时「运行校验」不可用，并在按钮旁用文字写明原因，不只置灰。
   4. 结果绑定输入指纹：页面显示形状与实例数据各自的内容哈希；来源在两次校验之间被改动时提示「来源已变化」（与 WP08 的来源判定同一口径）。
   5. 组件测试放 `workbench/tests/quality/shacl/`：三种状态各一个用例；不通过用例断言三列都有值。
+  6. 分诊（FR-031）：校验结果的每条违反项可带「真问题 / 疑似误报」的概率——由 WP23 的 `agent/judgment.py`（用途 `triage`，是否题「这条违反是不是真问题」）给出，状态只放这一条违反的形状、焦点节点与路径；概率只用于排序与标注（默认按概率降序，疑似误报的排在后面并带文字标注），**不自动忽略任何违反项**；决策服务不可用时没有概率、按原顺序排列，页面写明「未经模型分诊」。组件测试加「有概率时按概率排序」「没有概率时不排序也不报错」两个用例（固定概率的假服务）。
 - **Files**: `workbench/src/features/quality/shacl/**`、`workbench/tests/quality/shacl/**`。允许清单外的小改动：`workbench/src/router.tsx` 与 `workbench/src/i18n/{en,zh}.json`（同 T145，理由同上）。
 - **Parallel?**: 是——与 T145、T147 并行。
-- **Notes**: 两份 EPCIS 数据的结论由 WP25 的内核测试钉住（`tests/workbench/kernel/test_shacl.py`），本包只负责如实呈现，不改期望值。违反项的决策模型分诊不在本包。
+- **Notes**: 两份 EPCIS 数据的结论由 WP25 的内核测试钉住（`tests/workbench/kernel/test_shacl.py`），本包只负责如实呈现，不改期望值。违反项的决策模型分诊（FR-031）在本包：复用 WP23 的 `agent/judgment.py`（本包已声明依赖 WP23），只排序与标注、不自动忽略；判断留痕按 WP23 的规矩写入判断记录。
 - **验证**: `cd workbench && npm run test:shell`；把引擎缺失分支改成渲染「通过」后，「引擎缺失时不出现通过」用例必须变红。
 
 ### Subtask T147 – 能力题页
@@ -250,7 +251,7 @@ cd workbench && npx playwright test e2e/existing-ontology.spec.ts
 - **「已建模」被前端按类别重新加总，或页面写死数字** → 等式三数都取接口；端到端用例断言「页面等于接口」而不是具体数值。
 - **校验引擎缺失被当成「0 条违反」** → 服务层把 `CapabilityUnavailable` 映射为 503；页面按状态码分支；报告小节记为 `unavailable`。
 - **报告把时间戳写进正文导致不可复现** → 时间戳只放在响应的旁路字段，不进 `report_hash`；用「改阈值哈希必变、不改输入哈希不变」两个用例钉住。
-- **FR-031 的决策模型分诊没有归属工作包；返利本体的内容不宜入库** → 分诊本包不做，若被要求做，先在活动日志记录并交调度者裁决（它需要 WP23 的 `agent/judgment.py`）；返利本体那一行的截图只截计数与类别汇总，不截原文，IRI 里若有企业名则打码。
+- **返利本体的内容不宜入库** → 那一行的截图只截计数与类别汇总，不截原文，IRI 里若有企业名则打码。
 
 ## Definition of Done
 

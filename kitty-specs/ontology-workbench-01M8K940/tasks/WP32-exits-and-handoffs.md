@@ -6,8 +6,8 @@ dependencies:
 - WP26
 requirement_refs:
 - FR-062
-- FR-124
 - NFR-008
+- FR-124
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
@@ -120,7 +120,7 @@ Use language identifiers in code blocks: ````python`,````bash`
 
 硬性约束：
 
-- **开闭原则（C-001）**：只新增文件；允许触碰的既有文件只有 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（本包不需要动它们——MCP 出口用 `python -m semantica.workbench.mcp` 启动，不新增控制台入口）。路径白名单：`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/ontology-workbench-01M8K940/**`。**`semantica/mcp_server/**` 与 `semantica_mcp/**` 一个字节都不改**——任何改动都会让上游零改动守卫变红。
+- **开闭原则（C-001）**：只新增文件；允许触碰的既有文件只有 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（本包不需要动它们——MCP 出口用 `python -m semantica.workbench.mcp` 启动，不新增控制台入口）。路径白名单（计划 I-7）：`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/ontology-workbench-01M8K940/**`、`.kittify/memory/available_tooling.md`、`.kittify/config.yaml`。**`semantica/mcp_server/**` 与 `semantica_mcp/**` 一个字节都不改**——任何改动都会让上游零改动守卫变红。
 - **不改变 Explorer、命令行、REST 服务的任何既有行为（NFR-008）**：深链只是以参数启动既有的 Explorer，不改它；不把 Explorer 的内存状态当作权威数据源（D-03、D-04）。
 - **深链只在本地匿名模式下可用（R-5）**：Explorer 要求启动时必须有图文件，且它的界面不携带密钥——所以工作台只能以匿名方式、在回环地址上替用户启动它；界面上如实说明这一限制。
 - 对 `semantica.*` 内部模块的导入只能出现在 `semantica/workbench/kernel/` 之下（AST 导入门）。

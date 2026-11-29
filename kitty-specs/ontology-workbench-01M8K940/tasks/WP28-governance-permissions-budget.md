@@ -7,10 +7,10 @@ dependencies:
 - WP22
 requirement_refs:
 - FR-051
-- FR-064
 - FR-109
 - FR-110
 - FR-115
+- FR-064
 - FR-124
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench

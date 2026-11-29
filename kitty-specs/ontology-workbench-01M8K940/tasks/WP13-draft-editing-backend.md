@@ -5,12 +5,12 @@ dependencies:
 - WP07
 - WP08
 requirement_refs:
+- FR-094
 - FR-010
 - FR-011
 - FR-013
 - FR-014
 - FR-040
-- FR-094
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
@@ -124,8 +124,8 @@ Use language identifiers in code blocks: ````python`,````bash`
 硬性约束：
 
 - **唯一入口**：`kernel/draft_ops.py` 是草稿可逆编辑的唯一入口（它在 `kernel/` 里，因为要调用内核的规范化）；编辑服务只能产出「待规范化草稿」，落盘前必经 `canonicalize` 与 `run_quality`（G-14）——不得出现绕过它们的保存路径，合并也一样。
-- **操作集以契约为准**：`PATCH /api/projects/{id}/draft` 一次一个操作（请求体 `{op, …}`），六种操作的名称与字段见 rest-api.md 的操作表。注意 `contracts/openapi.yaml` 的 `PATCH /draft` 还停留在旧稿（`ops` 数组、五种操作、`exclude_property`）——以 rest-api.md 的操作表为准，并把这一处不一致记入活动日志（见 Risks）。
-- **人工条目为权威**：`origin = "human"` 的条目不会被自动流程覆盖。`origin` 的取值以 data-model Entity 3 与 openapi 的 `TermMap` 模式为准（`human` / `auto`）；rest-api 端点表与 openapi 的摘要里写的 `manual` 与它们不一致，同样记入活动日志。
+- **操作集以契约为准**：`PATCH /api/projects/{id}/draft` 一次一个操作（请求体 `{op, …}`），六种操作的名称与字段见 rest-api.md 的操作表。rest-api.md 的操作表与 `contracts/openapi.yaml`（0.5.1）已一致（一次一个操作、六种操作）。
+- **人工条目为权威**：`origin = "human"` 的条目不会被自动流程覆盖。`origin` 的取值以 data-model Entity 3 与 openapi 的 `TermMap` 模式为准（`human` / `auto`）；rest-api 与 openapi 的摘要已与它们一致。
 - **开闭原则与工程规范**：只新增文件；不碰 `pyproject.toml`、`uv.lock`、`MANIFEST.in`；核心依赖不增加；测试按模块运行；提交信息用 Conventional Commits。
 - **事务纪律**：带守卫的写入走「开始立即事务」，守卫在事务内读取。
 - **身份**：只认每请求的 `X-API-Key`；写接口是 L1（建模者角色），读取接口是 L0；审计带 `assurance: "local"`。
@@ -241,9 +241,9 @@ pytest tests/workbench/guard -q                                    # 上游零�
 ## Risks & Mitigations
 
 - **编辑或合并绕过规范化** → 唯一入口 + 结构断言兜底；评审时 grep `commit_snapshot` 的调用点，确认每个调用点之前都有 `canonicalize` 与 `run_quality`。
-- **两份契约对 `PATCH /draft` 的写法不一致**（openapi.yaml 是 `ops` 数组与五种操作，rest-api.md 是一次一个操作与六种） → 卡片指明字段名见 rest-api.md 的操作表，按它实现并记入活动日志；评审时若裁定以 openapi 为准，只改路由的请求模型。
+- **契约已在分析后对齐**：`contracts/openapi.yaml` 与 `rest-api.md` 都是「一次一个操作、六种操作」→ 实现以两份契约为准；若实现中再发现出入，以 rest-api.md 为准并在活动日志报告，不迁就任何一方。
 - **契约没有撤销端点** → 「撤销即把草稿指针指回旧快照」按卡片实现为 `POST /draft/restore` 并上报；WP27 的重复判断另有自己的撤销端点，二者都只是移动指针。
-- **并行工作包对合并的写法不一致**（WP27 的提示文件按旧卡片写成「在 `kernel/grow.py` 里自行变换、不得修改 `draft_ops.py`」） → 以新卡片为准：合并走本包的 `merge_classes` 与编辑服务，不另开写路径；评审时若 WP27 仍另写一份合并，要求它改为调用本包。
+- **合并重复概念的归属**：WP27 的提示已对齐——合并走本包的 `merge_classes`（它不自行改写本体，也不得修改 `draft_ops.py`）。
 - **并发编辑同一草稿（两个标签页）后写覆盖先写** → 契约的请求体只有操作本身，没有依据版本；若实现中发现需要乐观并发控制，可加可选的 `base_snapshot_id` 并在不匹配时返回 409，但默认不做并记入活动日志（不自行扩大契约）。
 - **排除的字段在重新生成后回来；合并掉的类在重新生成时复活** → 前者规格没有「已排除字段」的持久化位置，如实标注、不自行加表；后者靠合并时写回的人工术语条目避免（有测试）。
 
@@ -253,7 +253,7 @@ pytest tests/workbench/guard -q                                    # 上游零�
 - [ ] `pytest tests/workbench/kernel/test_draft_ops.py tests/workbench/services/test_draft_service.py tests/workbench/routes/test_draft.py tests/workbench/routes/test_terms.py -q` 全绿。
 - [ ] 自指父类、值域指向不存在的类、与既有标识符重名各自被拒并说明断言；合法修改产生新快照且差异恰好列出本次修改。
 - [ ] 合并迁移了父类、属性与引用并移除源，重新生成后标识符一致；撤销后草稿哈希回到之前的值且快照行数不变。
-- [ ] 六种操作的名称与字段逐字等于 rest-api.md 的操作表；类与属性的分页端点顺序稳定；两处契约不一致已记入活动日志。
+- [ ] 六种操作的名称与字段逐字等于 rest-api.md 的操作表；类与属性的分页端点顺序稳定；契约与实现一致。
 - [ ] 人工条目覆盖自动条目、重新生成不覆盖人工条目、人工命名后重新生成标识符一致——三条都有会失败的测试；WP08 的用例在委托之后原样通过。
 - [ ] 提交信息符合 Conventional Commits；没有真实企业名、真实单号；本工作包没有界面，**不需要演示**（C-010 对纯后端工作包以自动化测试代替）。
 
@@ -265,7 +265,7 @@ pytest tests/workbench/guard -q                                    # 上游零�
 2. 评审者自己走一遍 quickstart M1 第 5 步：自指父类被拒 → 合法修改 → 新快照 → 差异恰好；再走一遍「合并 → 撤销」。
 3. 结构断言的变异是否真的会红（把合并里改写值域的那一段换成恒等函数）。
 4. 人工条目是否在仓储写路径上受保护；重新生成后标识符是否跟着人工命名与合并。
-5. 操作集与字段名是否逐字等于契约；`PATCH /draft` 两份契约的不一致是否已记入活动日志；`services/generation.py` 的改动是否只限于三个委托函数。
+5. 操作集与字段名是否逐字等于契约；`PATCH /draft` 的实现是否与两份契约一致；`services/generation.py` 的改动是否只限于三个委托函数。
 
 ## Activity Log
 

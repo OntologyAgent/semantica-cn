@@ -2,6 +2,7 @@
 work_package_id: WP30
 title: 任务模板、AI 发现与运行结束小结
 dependencies:
+- WP14
 - WP19
 - WP22
 requirement_refs:
@@ -134,7 +135,7 @@ Use language identifiers in code blocks: ````python`,````bash`
 
 硬性约束：
 
-- **开闭原则（C-001）**：只新增文件；允许触碰的既有文件只有 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（本包不需要动它们）。路径白名单：`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/ontology-workbench-01M8K940/**`。
+- **开闭原则（C-001）**：只新增文件；允许触碰的既有文件只有 `pyproject.toml`、`uv.lock`、`MANIFEST.in`（本包不需要动它们）。路径白名单（计划 I-7）：`semantica/workbench/**`、`workbench/**`、`tests/workbench/**`、`kitty-specs/ontology-workbench-01M8K940/**`、`.kittify/memory/available_tooling.md`、`.kittify/config.yaml`。
 - 仓库工程规范：惰性导入；测试按模块运行、不全量 `pytest`；提交信息用 Conventional Commits；环境用 `uv`。
 - **数字纪律（I-4、I-17）**：界面上的任何数字都等于某份已存工件的字段值；小结与发现的数字由确定性代码算出；模型文本里的数字只能以占位符 `{{…}}` 出现、由服务端填充；成本只取提供商返回的用量，缺失显示缺失、不估算。
 - **小结不在前端另算**：小结由后端在运行结束时写进 `Run.summary` 并随 `run.finished` 下发；前端只从折叠函数产出的视图模型里读 `summary`。
@@ -186,7 +187,7 @@ spec-kitty agent action implement WP30 --agent zcode
   5. 接线：运行结束时把 `build_summary` 的结果写进 `Run.summary`，并随 `run.finished` 的 `summary` 下发。`run.finished` 由 `EventSink` 的实现 `RunEventSink`（WP11 的 `semantica/workbench/services/run_events.py`）发出——最自然的挂接点是让它接受一个可注入的小结构建函数，在发 `run.finished` 之前调用并把结果写进 `Run.summary`；若那里没有注入点，其次看 WP09 的组装根 `compose.py`（以关键字注入可选组件）。两处都只需加一个关键字参数（一行），不改 `engine.py` 的执行逻辑，按「允许清单外的小改动」记录。
   6. `semantica/workbench/routes/summary.py`：`GET /api/runs/{id}/summary`（返回 `Run.summary` 与已提交的反馈；运行未结束时 `summary` 为空）、`POST /api/runs/{id}/summary/feedback`（请求 `{verdict: helpful|not_helpful, reason_code?, note?}`）→ 存入新表 `run_feedback`，供评测集使用。
   7. 测试 `tests/workbench/services/test_summary_service.py`、`tests/workbench/routes/test_summary.py`：对六类回放夹具各算一次，断言与夹具里的步骤、用量一致；影响的对象不超过 5 条、建议不超过 3 条；用量缺失时 `missing_usage` 为真；接口返回与 `run.finished.summary` 逐项相同。
-- **Files**: `semantica/workbench/services/summary.py`、`semantica/workbench/routes/summary.py`、`tests/workbench/services/test_summary_service.py`、`tests/workbench/routes/test_summary.py`。允许清单外的小改动：`semantica/workbench/services/run_events.py`（给 `RunEventSink` 加一个可注入的小结构建函数，一行）或 `semantica/workbench/services/run_engine/compose.py`（同理，仅当组装根才是合适的位置）、`semantica/workbench/db/migrations/002_run_feedback.sql`（新增迁移文件），理由：这两个文件分属 WP11 与 WP09——前者是 `run.finished` 的唯一发出处，后者是为「后续工作包不改 `engine.py` 就能接入」设的组装根；迁移文件是因为 `data-model.md` 没有反馈实体，WP02 约定后续工作包只加表时新增 `002_*.sql`。
+- **Files**: `semantica/workbench/services/summary.py`、`semantica/workbench/routes/summary.py`、`tests/workbench/services/test_summary_service.py`、`tests/workbench/routes/test_summary.py`。允许清单外的小改动：`semantica/workbench/services/run_events.py`（给 `RunEventSink` 加一个可注入的小结构建函数，一行）或 `semantica/workbench/services/run_engine/compose.py`（同理，仅当组装根才是合适的位置）、`semantica/workbench/db/migrations/030_templates_summary.sql`（已在本包归属清单里；运行反馈表已由 `001_init.sql` 按 Entity 29 建好，仅在确有缺列时新增），理由：这两个文件分属 WP11 与 WP09——前者是 `run.finished` 的唯一发出处，后者是为「后续工作包不改 `engine.py` 就能接入」设的组装根；迁移文件同上，仅在确有缺列时新增。
 - **Parallel?**: 是——与 T167、T169 并行；T170 依赖本子任务。
 - **Notes**: 反馈进入评测集（界面技能参考 §3.6）；本包只负责记录，评测集的使用在 WP23 的评测与 WP33 的固化里。
 - **验证**: `pytest tests/workbench/services/test_summary_service.py tests/workbench/routes/test_summary.py -q`；把 `steps_skipped` 改成只数失败步骤后，「部分失败夹具的跳过数」用例必须变红。
@@ -225,7 +226,7 @@ spec-kitty agent action implement WP30 --agent zcode
 - **Purpose**: 把发现条挂到质量页，并用一条端到端用例把模板、小结、发现串起来。
 - **Steps**:
   1. `workbench/src/features/inpage/finding/FindingStrip.tsx`：页面标题行下方，只在有发现时出现；一句话 + 计数 +「查看依据」（打开凭据预览，经 `GET /api/artifacts/{hash}`）+「交给 AI 处理」+ 关闭。带统一的「AI」来源标记（不靠颜色区分）；关闭后本次会话不再出现。
-  2. 挂载在质量页（WP14 的 `workbench/src/features/quality/report/**`，允许清单外的小改动：一行挂载）；入口不新增顶栏或浮动按钮。
+  2. 挂载在质量页（WP14 的 `workbench/src/features/quality/report/**`；本包已声明依赖 WP14，一行挂载）；入口不新增顶栏或浮动按钮。
   3. 点「查看依据」后看到的工件字段值与发现条上的计数相同。
   4. 组件测试放 `workbench/tests/inpage/finding/`：有发现、无发现、加载失败三态。
   5. `workbench/e2e/summary.spec.ts`：从模板发起任务看预填计划 → 让一次运行结束看小结 → 点一条「建议的后续」直接发起新任务 → 质量页的 AI 发现（计数与依据链接）。

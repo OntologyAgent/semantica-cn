@@ -4,15 +4,16 @@ title: 项目与来源页面
 dependencies:
 - WP04
 - WP08
+- WP11
 requirement_refs:
 - FR-001
 - FR-002
 - FR-003
 - FR-004
 - FR-080
-- FR-124
 - NFR-002
 - NFR-006
+- FR-124
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
@@ -107,7 +108,7 @@ Use language identifiers in code blocks: ````python`,````bash`
 
 - WP04 已交付应用壳、`PageFrame`、状态原语、`workbench/src/api/client.ts`（带 `X-API-Key` 与统一错误形态）、`workbench/src/router.tsx`（含「项目」占位目的地）、语言资源、测试基座与 `workbench/tests/setup/**` 的端到端辅助。
 - WP08 已交付 `semantica/workbench/routes/projects.py`（`GET` / `POST /api/projects`、`GET` / `PATCH /api/projects/{id}`）、`semantica/workbench/routes/sources.py`（`GET` / `POST /api/projects/{id}/sources`）、`semantica/workbench/services/project.py`（基础 IRI 校验、两个指针）与 `semantica/workbench/services/source.py`（路径校验、探测、内容指纹、脱敏预览）；虚构样本在 `tests/workbench/fixtures/`。
-- 契约只覆盖了部分读写：`ProjectPatch` 只允许 `name`、`description`、`default_min_occurrences`、`default_thresholds`；没有归档端点、没有上传端点、没有单独的「重新探测」端点（重新探测靠重新读取来源列表）。以 WP08 的实际交付为准，契约与代码不一致时在活动日志报告而不是迁就。
+- 契约（草案 5）已覆盖本包的全部读写：`ProjectPatch` 可改 `name`、`description`、`base_uri`、`version_label`、`default_min_occurrences`、`default_thresholds`；归档 `POST /api/projects/{id}/archive`（可逆，恢复用 `POST /api/projects/{id}/unarchive`）、上传 `POST /api/projects/{id}/sources/upload`（multipart）、重新探测 `POST /api/projects/{id}/sources/{source_id}/probe` 都在契约里——接口由 WP08 提供，入口由本包提供。契约与代码不一致时在活动日志报告而不是迁就。
 - WP03 的预置身份：新建项目与登记来源是 L1，需要建模者密钥；评审者或发布者密钥下这些操作返回 403，界面要说明而不是把入口藏起来。
 
 硬性约束：
@@ -120,7 +121,7 @@ Use language identifiers in code blocks: ````python`,````bash`
 - **诚实与虚构（C-003、C-004）**：M1 阶段生命周期只会是「草稿」，界面不为其它取值造示例；表单占位符注明是示例；端到端造的项目名称全部虚构。
 - **工程规范（C-006）**：单元测试用 Node 内置 test runner；端到端只针对「构建产物 + 真实应用 + 临时工作区」；测试按模块运行；提交信息用 Conventional Commits。
 
-本工作包**不做**：生成运行的执行与轨迹（WP11——本包只提供发起入口，见 T066）；类表、属性表、草稿编辑、术语映射、质量报告、快照页面（WP14）；归档、上传控件（契约里没有对应端点）；任务台与页内 AI（WP21、WP22、WP24）。
+本工作包**不做**：生成运行的执行与轨迹（WP11——本包只提供发起入口，见 T066）；类表、属性表、草稿编辑、术语映射、质量报告、快照页面（WP14）；任务台与页内 AI（WP21、WP22、WP24）。
 
 ## Branch Strategy
 
@@ -152,7 +153,7 @@ spec-kitty agent action implement WP12 --agent zcode
   7. `workbench/tests/projects/project-list.test.tsx`：「另外 N 条」的 N 等于 `total − 6`、分页与筛选写进地址、三种空态、错误态保留筛选、数字列带右对齐的类名。
 - **Files**: `workbench/src/features/projects/**`、`workbench/tests/projects/**`。允许清单外的小改动：`workbench/src/router.tsx`（理由：登记项目与来源的路由）；`workbench/src/i18n/en.json` 与 `workbench/src/i18n/zh.json`（理由：界面文字一律经语言资源）。
 - **Parallel?**: 否——T064–T067 依赖它。
-- **Notes**: 生命周期一列只渲染服务端下发的 `lifecycle`，前端不从提案或指针推导。归档：数据模型有 `archived` 字段，但 `contracts/openapi.yaml` 没有归档端点——本包不做归档入口；若 WP08 实际交付了归档端点，再补一个带确认对话框（点名对象与后果）的入口，否则在活动日志记为缺口。
+- **Notes**: 生命周期一列只渲染服务端下发的 `lifecycle`，前端不从提案或指针推导。归档：数据模型有 `archived` 字段，契约（草案 5）有归档与恢复端点——本包提供带确认对话框（点名对象与后果）的归档入口与「恢复归档」。
 - **验证**: `cd workbench && node --import tsx --import ./tests/setup/dom.mjs --test tests/projects/ && node scripts/check-i18n.mjs`。变红条件：列表超过 6 行时没有出现「另外 N 条」或 N 算错、筛选或翻页后地址没有变化、空态被画成错误（或反过来）、代码里存在对 `lifecycle` 的推导。
 
 ### Subtask T064 – 新建与项目设置表单（基础 IRI 校验）
@@ -162,10 +163,12 @@ spec-kitty agent action implement WP12 --agent zcode
   1. `workbench/src/features/projects/ProjectForm.tsx`：字段——名称（必填）、描述、基础 IRI（必填）、版本（创建时可填，默认 `1.0`）、频次门槛（`default_min_occurrences`，不小于 1 的整数）、默认阈值（`default_thresholds`：`min_coverage`、`max_errors`、`max_warnings` 与自有断言开关，键集以 WP08 为准）。标签、`aria-describedby`、`autocomplete` 与合适的 `inputmode` 齐全；永不禁粘贴。
   2. 基础 IRI 规则（FR-001、`contracts/rest-api.md`）：以 `http://` 或 `https://` 开头、以 `/` 结尾、不含 `#`。前端预检与 `Project.base_uri` 的模式外加「不含 `#`」保持一致，逐条给出原因文案：「必须以 http:// 或 https:// 开头」「必须以 / 结尾」「不能包含 #」。预检用于即时提示：输入非法时字段下显示原因，保存不可用并在按钮旁写明原因（不只置灰）；服务端对同样的值照样拒绝，表单对服务端拒绝的展示见第 3 步。
   3. 服务端拒绝的展示：`422` 或 `400` 的 `error.message` 与 `details` 显示在对应字段下方（`role="alert"`、`aria-invalid`、`aria-describedby` 三件套），保留全部输入。
-  4. 设置页（`PATCH /api/projects/{id}`）：可修改的只有 `name`、`description`、`default_min_occurrences`、`default_thresholds`；基础 IRI 与版本只读显示并写明「创建后不可修改」（依据 `ProjectPatch`）。若 WP08 实际放开了这两个字段，界面跟随后端契约并记入活动日志。
+  4. 设置页（`PATCH /api/projects/{id}`）：可修改 `name`、`description`、`base_uri`（仍须满足基础 IRI 规则，且已有快照时改动要在页内说明后果）、`version_label`、`default_min_occurrences`、`default_thresholds`；只读显示项目编号与两个指针。
   5. 保存：提交期间按钮显示进度且不重复提交；例行可逆修改保存后即时生效并给出 10 秒内可点的「撤销」；成功后回到项目详情，详情与列表用一致的数字与时间格式。
   6. 角色不足：新建与修改是 L1；用评审者或发布者密钥时保存返回 403，表单内显示「需要建模者角色」并说明怎么换密钥，而不是把入口藏起来。
   7. `workbench/tests/projects/project-form.test.tsx`：三种非法基础 IRI 各自的原因文案、合法值通过、服务端 422 的字段级错误展示与输入保留、403 的文案。
+  8. 归档入口（FR-001）：项目设置页底部「归档项目」——带确认对话框（点名对象与后果：不再受理新运行，可恢复）；调用 `POST /api/projects/{id}/archive`；有在途运行时接口返回 409，页内显示原因；已归档项目不出现在列表默认视图，筛选「已归档」可见并提供「恢复归档」（`POST /api/projects/{id}/unarchive`）。
+  9. 测试补两条：归档确认后列表默认视图不再出现该项目；409 时显示原因且项目状态不变。
 - **Files**: `workbench/src/features/projects/**`、`workbench/tests/projects/**`。
 - **Parallel?**: 与 T065、T066 并行（不同文件）。
 - **Notes**: 不在表单里预填任何看起来像真实项目的值；占位符写「如 `https://example.org/demo/`」并在旁注明是示例。
@@ -195,11 +198,13 @@ spec-kitty agent action implement WP12 --agent zcode
   4. `SourceList.tsx` 与 `SourceDetail.tsx`：每次打开页面（挂载）都重新请求，不使用上一次的探测结果，不写本地存储。逐项显示：格式（`detected_format`）、规模与编码（`probe` 里的记录数、编码、字节数——键名以 WP08 为准）、内容指纹（`content_hash`：等宽截短显示、可复制、完整值可见）、可用性（`status`：`available` / `missing` / `invalid` 及原因）。`missing` 显示「来源缺失」与路径；`invalid` 显示后缀与类型不符等原因。
   5. 脱敏预览：`probe.preview` 以表格显示，遵守服务端给的行数上限；预览旁标注「已脱敏」。
   6. 五态：没有来源（首次使用：说明 + 主按钮「登记来源」）、加载骨架、错误三问、正常、边界（超长路径换行不溢出）。
-  7. 发起生成的入口（M1 闭环缺口，见 Risks）：项目详情的标题行放主按钮「运行生成」——项目至少有一个 `available` 的来源时可用；点击调用 `POST /api/projects/{id}/runs`（`kind` 为 `generate`、`trigger` 为 `page`、`params` 只含来源标识符），成功后跳到 `/runs/<run_id>`（WP11 的运行视图）。端点尚不存在（404）时按钮处显示「运行功能尚未接入」的说明。
-  8. `workbench/tests/sources/**`：预检规则（`..`、绝对路径）、三种可用性的呈现、指纹的截短与复制、预览行数上限、每次挂载都重新请求（请求计数）；`workbench/tests/projects/`：「运行生成」在无可用来源时不可用并写明原因、端点返回 404 时显示「运行功能尚未接入」。
+  7. 发起生成的入口（US1 与 M1 退出标准要求不写代码就能发起生成）：项目详情的标题行放主按钮「运行生成」——项目至少有一个 `available` 的来源时可用；点击调用 `POST /api/projects/{id}/runs`（`kind` 为 `generate`、`trigger` 为 `page`、`params` 只含来源标识符），成功后跳到 `/runs/<run_id>`（WP11 的运行视图；本包已声明依赖 WP11，WP19 接管创建接口后端点形态不变）。
+  8. 上传控件（上传件来源）：`SourceRegistrationForm` 里的「上传文件」——`POST /api/projects/{id}/sources/upload`（multipart）；前端不拼接保存路径，服务端返回的 `location` 回填到表单；超过大小上限（413）在文件字段下说明。
+  9. 重新探测（FR-003）：来源详情的「重新探测」按钮调用 `POST /api/projects/{id}/sources/{source_id}/probe`，结果区显示新的探测结果与 `changed_since_last_run`；来源不可用（410）显示「来源缺失」与缺失路径，运行入口同时不可用。
+  10. `workbench/tests/sources/**`：预检规则（`..`、绝对路径）、三种可用性的呈现、指纹的截短与复制、预览行数上限、每次挂载都重新请求（请求计数）、上传成功后 `location` 回填与 413 的说明、重新探测后结果与 `changed_since_last_run` 的呈现；`workbench/tests/projects/`：「运行生成」在无可用来源时不可用并写明原因、点击后跳转到 `/runs/<run_id>`。
 - **Files**: `workbench/src/features/sources/**`、`workbench/src/features/projects/**`、`workbench/tests/sources/**`、`workbench/tests/projects/**`。
 - **Parallel?**: 与 T064、T065 并行。
-- **Notes**: 前端不读取、不解析、不拼接来源的真实路径，只提交相对允许根的 `location`。「来源已变化」的提示发生在运行里（WP11 的来源摘要卡片），本包只如实显示当前指纹。`uploads` 根的上传控件不在本包（`contracts/openapi.yaml` 没有上传端点）。
+- **Notes**: 前端不读取、不解析、不拼接来源的真实路径，只提交相对允许根的 `location`。「来源已变化」的提示发生在运行里（WP11 的来源摘要卡片），本包只如实显示当前指纹。上传控件与「重新探测」按钮都在本包（契约草案 5 已有对应端点）；上传件落在 `<工作区根>/sources/` 下，页面只显示服务端返回的相对位置。
 - **验证**: `cd workbench && node --import tsx --import ./tests/setup/dom.mjs --test tests/sources/`。变红条件：含 `..` 的路径不带提示就提交了、页面使用了缓存的上次探测结果（第二次挂载没有发请求）、`missing` 的来源显示成可用、前端代码里出现了读取或拼接来源真实路径的逻辑。
 
 ### Subtask T067 – 端到端、首屏性能与可访问性
@@ -239,8 +244,8 @@ python3 scripts/shoot.py projects --widths 1440,768,390 && python3 scripts/shoot
 
 ## Risks & Mitigations
 
-- **「运行生成」的页面入口没有归属到任何工作包**：创建运行的接口在 WP11（M1 最小版）与 WP19（完整版），而 US1 与 M1 退出标准要求不写代码就能发起生成 → 本包在项目详情页补一个最小入口（一个按钮 + 一次跳转），端点未就绪时明示；若调度者裁定归属别处，移除该按钮即可。
-- **契约缺口**：`ProjectPatch` 不含基础 IRI 与版本，没有归档、上传与「重新探测」端点 → 以 WP08 实际交付为准；缺的在界面上不做，也不冒充。
+- **「运行生成」的页面入口在本包**：创建运行的接口与轨迹页来自 WP11（本包已声明依赖 WP11），WP19 接管创建接口后形态不变；M1 的退出标准「不写代码就能发起生成」由这个按钮满足。
+- **契约缺口已在分析后补齐**：`ProjectPatch` 可改基础 IRI 与版本号；归档、恢复归档、上传与「重新探测」端点都在契约（草案 5）里 → 以 WP08 的实际交付为准；实现与契约不一致时在活动日志报告，界面上不冒充。
 - **前端缓存了探测结果，或自己判定路径合法** → 每次挂载重新请求（单测断言请求计数）；路径规则只做即时提示，最终以服务端响应为准。
 - **性能数字依赖机器与测量口径** → 口径写死（全新上下文、50 个项目、20 次、从点击到首行）；原始值与 p95 一并记入活动日志；超限先查实现，不调宽阈值。
 - **生命周期与阶段被做成联动或被前端推导** → 单测用夹具分别改动两个字段，断言另一栏不变；M1 只有「草稿」一种取值，演示时如实说明。
@@ -283,7 +288,7 @@ python3 scripts/shoot.py projects --widths 1440,768,390 && python3 scripts/shoot
 
 **演示留档**：演示后写入 `kitty-specs/ontology-workbench-01M8K940/demos/WP12/README.md`（清单、每行的实际结果、证据文件名、演示日期、用户结论「通过 / 需返工」）；截图或录屏放 `demos/WP12/`。没有这份留档，工作包不得标记完成。
 
-**本包不演示的内容**：生成运行本身与步骤轨迹（WP11——项目详情上的「运行生成」按钮在 WP11 合入后才会跳转，未合入时显示「尚未接入」）；类表、属性表、草稿编辑、术语映射、质量报告、快照时间线（WP14）；生命周期的「评审中 / 已批准 / 已发布」（要等提案与发布，M2）；归档与上传（契约里没有端点）；任务台与页内 AI。
+**本包不演示的内容**：生成运行本身与步骤轨迹（WP11——本包的「运行生成」按钮跳到它的轨迹页）；类表、属性表、草稿编辑、术语映射、质量报告、快照时间线（WP14）；生命周期的「评审中 / 已批准 / 已发布」（要等提案与发布，M2）；任务台与页内 AI。
 
 ## Review Guidance
 

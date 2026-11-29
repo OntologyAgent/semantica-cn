@@ -8,17 +8,17 @@ dependencies:
 - WP18
 - WP19
 requirement_refs:
-- C-008
 - FR-052
 - FR-053
 - FR-056
-- FR-081
 - FR-104
 - FR-105
 - FR-106
-- FR-124
+- FR-081
 - NFR-010
 - NFR-011
+- C-008
+- FR-124
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
@@ -199,6 +199,7 @@ spec-kitty agent action implement WP21 --agent zcode
   4. 再发起一次，等待时「改一下」把版本号从 v1.1 改为 v1.2：断言 `proposal.updated` 之后 `GET /api/proposals/{id}` 的 `evidence_version` 从 1 变 2、写明改动、卡片回到等待。
   5. 超时与数据已变化：超时用「超时停止」夹具，或把临时工作区策略文件里的超时调短；等待期间在另一个会话用建模者密钥保存一次草稿编辑，使当前草稿指针移动，卡片转 `stale`，「查看变化」后「采用新版本」，依据版本递增并回到等待。
   6. 可访问性：把九个直达状态登记进 WP04 的可访问性扫描清单，四档宽度无严重问题；断言吸顶时焦点元素不被遮挡、页面不横向滚动；卡片出现后直接按回车不得发出 approve 请求。
+  7. 时延（NFR-010）：端到端里记录运行流收到 `approval.required` 的时刻与审批卡出现在 DOM 的时刻，断言差值 ≤ 1 秒（轮询间隔不大于 100 毫秒）；回放用例用夹具事件的时间戳与渲染完成时刻做同一断言。
 - **Files**: `workbench/tests/console/approval/**`、`workbench/e2e/approvals.spec.ts`。允许清单外的小改动：可访问性扫描的状态清单（WP04 的 `scripts/a11y-scan.mjs` 或其配置），理由：九态是本包新增的可达状态。
 - **Parallel?**: 是——组件测试部分与 T118 并行，端到端部分等 T118。
 - **Notes**: 真实运行在无模型的脚本化模式下进行（`quickstart.md` 的 M2），不需要决策服务。创建运行的接口属于 WP19，而 WP19 不在本包的声明依赖里：开工时若它尚未合并，先完成不依赖它的部分（九态、可用性、焦点、回放走查）并记入活动日志，实时用例在 WP19 合并后补跑，补跑通过前不得标记完成。截止时刻按原值生效、重启后仍可批准并继续属于 WP16 的测试，本包不重复。

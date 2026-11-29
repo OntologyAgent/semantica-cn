@@ -5,14 +5,14 @@ dependencies:
 - WP01
 - WP03
 requirement_refs:
-- C-006
-- C-008
 - FR-080
 - FR-082
 - FR-083
-- FR-124
 - NFR-004
 - NFR-006
+- C-006
+- C-008
+- FR-124
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.

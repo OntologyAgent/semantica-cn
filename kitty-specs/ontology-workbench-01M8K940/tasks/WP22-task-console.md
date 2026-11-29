@@ -8,9 +8,6 @@ dependencies:
 - WP20
 - WP21
 requirement_refs:
-- C-008
-- FR-081
-- FR-082
 - FR-100
 - FR-101
 - FR-102
@@ -18,10 +15,13 @@ requirement_refs:
 - FR-108
 - FR-110
 - FR-116
-- FR-124
+- FR-081
+- FR-082
 - NFR-006
 - NFR-010
 - NFR-011
+- C-008
+- FR-124
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
@@ -127,7 +127,7 @@ Use language identifiers in code blocks: ````python`,````bash`
 
 ## Context & Constraints
 
-**先读**（都在 `kitty-specs/ontology-workbench-01M8K940/`）：`plan.md` 的 I-17、I-21、IC-18、IC-21、R-21、R-23，「运行状态机」「输入旁路按运行状态的处理」，以及 Test Strategy 里「回放」「计划预览」「失败、无进展与预算」「端到端」「可访问性」五行；`spec.md` 的 FR-100 至 FR-102、FR-107、FR-108、FR-110、FR-116、FR-081、FR-082、NFR-006、NFR-010、NFR-011，US4 与 US12 的验收场景；`contracts/rest-api.md` 的「运行（任务）」「线程（输入旁路）」，以及「页内 AI」里 `/queue` 与 `/run-strip` 两条；`contracts/sse-events.md` 的「快照、折叠与事件自足」「水位、重连与重同步」「流的归属」「「需要你」的取值」；`contracts/openapi.yaml` 的 `QueueItem`、`Plan`、`Run`、`RunStep`；`research.md` 的 R6 与「人在环上返工」（H-06 事件自足、H-18 队列接口的字段与分组）；`quickstart.md` 的 M2 第 1、2、6、10 步。`agent-interaction-design.md` 的 §3、§4.4、§6.2 的队列项七态与凭据面板八种情况、§8.1 是只读参考，不复制进仓库。界面规则以 `workbench/DESIGN.md`（WP04）为准。
+**先读**（都在 `kitty-specs/ontology-workbench-01M8K940/`）：`plan.md` 的 I-17、I-21、IC-18、IC-21、R-21、R-23，「运行状态机」「输入旁路按运行状态的处理」，以及 Test Strategy 里「回放」「计划预览」「失败、无进展与预算」「端到端」「可访问性」五行；`spec.md` 的 FR-100 至 FR-102、FR-107、FR-108、FR-110、FR-116、FR-081、FR-082、NFR-006、NFR-010、NFR-011，US4 与 US12 的验收场景；`contracts/rest-api.md` 的「运行（任务）」「线程（输入旁路）」，以及「页内 AI」里 `/queue` 与 `/run-strip` 两条；`contracts/sse-events.md` 的「快照与折叠函数」「水位、重连与重同步」「流的归属」「「需要你」的取值」；`contracts/openapi.yaml` 的 `QueueItem`、`Plan`、`Run`、`RunStep`；`research.md` 的 R6 与「人在环上返工」（H-06 事件自足、H-18 队列接口的字段与分组）；`quickstart.md` 的 M2 第 1、2、6、10 步。`agent-interaction-design.md` 的 §3、§4.4、§6.2 的队列项七态与凭据面板八种情况、§8.1 是只读参考，不复制进仓库。界面规则以 `workbench/DESIGN.md`（WP04）为准。
 
 依赖的工作包已经交付了什么、本包如何接上：
 
@@ -263,6 +263,7 @@ spec-kitty agent action implement WP22 --agent zcode
   3. `workbench/e2e/console.spec.ts`（构建产物、真实应用、临时工作区；三个预置身份的密钥从首次启动的终端输出捕获）：输入「生成并发布」→ 计划预览 →「开始执行」→ L0/L1 步骤无确认 → 停在发布前 → 点开一步看凭据面板 → 让一步失败并「转人工」→ 换持所需角色的密钥「接手完成」→ 运行从下一步继续；窄屏下凭据栏变抽屉、队列进抽屉、审批卡吸顶；在管理台里打开侧板，断言侧板里的审批卡与任务台里是同一个组件（DOM 结构相同）。
   4. 可访问性：任务台页面乘可达状态乘四档宽度（375、768、1024、1440）无严重问题；脚本断言无横向滚动、侧板打开时焦点不被遮挡。
   5. 按「演示清单」向用户演示，写 `kitty-specs/ontology-workbench-01M8K940/demos/WP22/README.md`。
+  6. 「需要你」计数时延（NFR-010）：端到端里断言从 `approval.required`（或 `run.updated`）事件到队列计数、侧栏徽标与运行条徽标更新的时间差各 ≤ 1 秒，且三处数字相等。
 - **Files**: `workbench/e2e/console.spec.ts`、`kitty-specs/ontology-workbench-01M8K940/demos/WP22/**`。允许清单外的小改动：可访问性扫描的状态清单（WP04 的脚本或其配置），理由：任务台的状态是本包新增的可达状态。
 - **Parallel?**: 否——最后做。
 - **Notes**: 预算一处在本包验证到视图模型与轨迹、队列的呈现（`run.paused` 原因为 `budget_exhausted` 时进入「已暂停」、轨迹写「已暂停 · 预算用完」、计数加一）；预算条组件在 WP28 交付，届时把第五处的断言补到预算条上。让一步失败的办法由实现者实测后定，判定标准：不改代码、不改上游、在临时工作区里可复现（例如登记一个随后被移走的来源文件）。

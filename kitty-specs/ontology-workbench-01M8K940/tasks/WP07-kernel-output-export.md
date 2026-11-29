@@ -4,7 +4,6 @@ title: 内核适配层：输出侧、导出与序列化
 dependencies:
 - WP06
 requirement_refs:
-- C-003
 - FR-012
 - FR-013
 - FR-014
@@ -13,6 +12,7 @@ requirement_refs:
 - FR-062
 - NFR-001
 - NFR-009
+- C-003
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.

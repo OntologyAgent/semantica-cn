@@ -10,11 +10,11 @@ requirement_refs:
 - FR-054
 - FR-055
 - FR-056
-- FR-064
 - FR-105
 - FR-106
 - FR-118
 - FR-121
+- FR-064
 - NFR-004
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
@@ -222,7 +222,7 @@ spec-kitty agent action implement WP15 --agent zcode
   6. 被拒绝的请求一律：抛出带错误码的异常 → 事务回滚 → 以独立事务写一条 `outcome = denied` 的审计（只限已认证身份）。
 - **Files**: `semantica/workbench/repositories/decisions.py`、`semantica/workbench/repositories/execution_grants.py`、`semantica/workbench/services/approval.py`、`tests/workbench/services/test_approval_service.py`。
 - **Parallel?**: 与 T079 串行（用到提案仓储）；之后可与 T082 并行。
-- **Notes**: 批准者必须持有 `required_role`——`contracts/rest-api.md` 对 `approve` 的要求比 `data-model.md` 迁移表里「至少一名批准者持有」更严，按更严的契约做，两种表述都满足。「改一下」的新参数存在哪里文档没有定：默认以 JSON 文本写进这条决定的 `note`，随 `on_decided` 原样交给 WP16；判定标准是进程重启后重新计划仍能从库里读到同一份参数。`on_decided` 是关键字注入的回调，默认空实现；WP16 在组装根把它换成 `wake.on_decided`。提案从 `approved` 走到 `executed` 不在本子任务，在 T081。
+- **Notes**: 批准者必须持有 `required_role`（`data-model.md` 迁移表与 `contracts/rest-api.md` 一致：每一名批准者都要持有）。「改一下」的新参数写进这条决定的 `params`（JSON；`data-model.md` Entity 9，`action = request_changes` 时非空），随 `on_decided` 原样交给 WP16；判定标准是进程重启后重新计划仍能从库里读到同一份参数。`on_decided` 是关键字注入的回调，默认空实现；WP16 在组装根把它换成 `wake.on_decided`。提案从 `approved` 走到 `executed` 不在本子任务，在 T081。
 - **验证**: `pytest tests/workbench/services/test_approval_service.py -q`；把产生执行授权的 `insert` 挪到事务提交之后，或让 `approve` 在事务开始前读指针，「同一事务产生授权」与「并发只有一个成功」的用例必须变红。
 
 ### Subtask T081 – 唯一的执行函数

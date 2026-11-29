@@ -333,7 +333,7 @@ T045 [P] 序列化下载、安全基线与性能 (WP08)
 ### Risks & Mitigations
 
 - **术语映射仓储的次序：WP13 依赖本包，而生成就要读写术语映射表** → 本包先用三个模块级函数直连，WP13 交付仓储后改为委托；评审时确认 WP13 的提示文件里有这一步。
-- **契约里没有的端点（同步生成 `POST /generations`、恢复归档）与契约内的不一致（`ProjectPatch` 的 `version` 对应 `Project` 的 `version_label`；rest-api 表里序列化格式只写了两种而 openapi 枚举有六种）** → 以 openapi.yaml 为准，新增的端点与出入都记入活动日志，不改契约文件；接运行引擎后，生成由 `POST /api/projects/{id}/runs`（`kind = "generate"`）驱动，同步端点与步骤定义保留。openapi 已登记的 L2 端点 `POST /api/projects/{id}/exports` 不在本包：它的守卫依赖提案，留给 WP15/WP29。
+- **契约在拆分阶段已对齐**（rest-api 草案 5 / openapi 0.5）：`ProjectPatch` 的版本字段是 `version_label`（并可改 `base_uri`）；序列化格式有六种（M1 只验收 `turtle` 与 `shacl-turtle`）；归档、恢复归档、上传、重新探测端点都已登记。同步生成端点 `POST /generations` 仍是契约之外的过渡端点，记入活动日志；实现时若仍有出入，以 openapi.yaml 为准并报告，不改契约文件。接运行引擎后，生成由 `POST /api/projects/{id}/runs`（`kind = "generate"`）驱动，同步端点与步骤定义保留。`POST /api/projects/{id}/exports`（受治理的交付导出）不在本包：它的守卫依赖提案，留给 WP15/WP29。
 
 ---
 
@@ -478,12 +478,12 @@ T067 端到端、首屏性能与可访问性 (WP12)
 
 ### Dependencies
 
-- Depends on WP04, WP08.
+- Depends on WP04, WP08, WP11.
 
 ### Risks & Mitigations
 
-- **「运行生成」的页面入口没有归属到任何工作包**：创建运行的接口在 WP11（M1 最小版）与 WP19（完整版），而 US1 与 M1 退出标准要求不写代码就能发起生成 → 本包在项目详情页补一个最小入口（一个按钮 + 一次跳转），端点未就绪时明示；若调度者裁定归属别处，移除该按钮即可。
-- **契约缺口**：`ProjectPatch` 不含基础 IRI 与版本，没有归档、上传与「重新探测」端点 → 以 WP08 实际交付为准；缺的在界面上不做，也不冒充。
+- **「运行生成」的页面入口在本包**：创建运行的接口与轨迹页来自 WP11（本包已声明依赖 WP11），WP19 接管创建接口后形态不变；M1 的退出标准「不写代码就能发起生成」由这个按钮满足。
+- **契约缺口已在分析后补齐**：`ProjectPatch` 可改基础 IRI 与版本号；归档、恢复归档、上传与「重新探测」端点都在契约（草案 5）里 → 以 WP08 的实际交付为准；实现与契约不一致时在活动日志报告，界面上不冒充。
 
 ---
 
@@ -520,7 +520,7 @@ T072 `routes/terms.py`：术语映射的读取与人工命名 (WP13)
 ### Risks & Mitigations
 
 - **编辑或合并绕过规范化** → 唯一入口 + 结构断言兜底；评审时 grep `commit_snapshot` 的调用点，确认每个调用点之前都有 `canonicalize` 与 `run_quality`。
-- **两份契约对 `PATCH /draft` 的写法不一致**（openapi.yaml 是 `ops` 数组与五种操作，rest-api.md 是一次一个操作与六种） → 卡片指明字段名见 rest-api.md 的操作表，按它实现并记入活动日志；评审时若裁定以 openapi 为准，只改路由的请求模型。
+- **契约已在分析后对齐**：`contracts/openapi.yaml` 与 `rest-api.md` 都是「一次一个操作、六种操作」→ 实现以两份契约为准；若实现中再发现出入，以 rest-api.md 为准并在活动日志报告，不迁就任何一方。
 
 ---
 
@@ -543,7 +543,7 @@ T078 序列化下载、端到端与演示 (WP14)
 
 ### Implementation Notes
 
-- 对应 IC-08 与 IC-16 的界面部分；接口来自 WP08、WP13、WP07。大型词表不能整体载入浏览器——按模块懒加载（FIBO 全量约 146 MB）。
+- 对应 IC-08 与 IC-16 的界面部分；接口来自 WP08、WP13、WP07。大型词表不能整体载入浏览器——类表与属性表用 WP13 的分页端点（`GET …/draft/classes`、`…/draft/properties`）按页取数，整份草稿只在导出与差异时用（FIBO 全量约 146 MB）。草稿编辑按契约的六个操作调用（`set_label`、`set_comment`、`set_parent`、`rename`、`exclude_field`、`merge_classes`）。
 - 编辑被拒时说明违反的断言，不只置灰；差异恰好列出本次修改（无顺序或时间戳造成的伪差异）。
 - 序列化下载走 `routes/exports.py`；下载后界面提示依据的快照哈希。
 
@@ -557,7 +557,7 @@ T078 序列化下载、端到端与演示 (WP14)
 
 ### Risks & Mitigations
 
-- **大词表的懒加载缺后端支持**：契约里类与属性只有整份 `GET /api/projects/{id}/draft`，没有分页或按模块读取的端点 → 本包做路由级代码分割与前端分页（只渲染当前页）；FIBO 全量（约 146 MB）的按模块懒加载记入活动日志并上报，不在本包加端点（路由文件不归本包）。若实现中发现整份草稿大到首屏超时，同样上报而不是硬扛。
+- **大词表的懒加载**：类表与属性表用 WP13 的分页端点 `GET …/draft/classes`、`…/draft/properties`（`q`、`offset`、`limit`）按页取数，只渲染当前页；整份 `GET …/draft` 只在导出与差异时用。FIBO 全量（约 146 MB）的按模块懒加载记入活动日志并上报，不在本包加端点。若实现中发现单页取数仍让首屏超时，同样上报而不是硬扛。
 - **`PATCH` 各 op 的字段名契约没有钉死** → 以 WP13 已交付代码为准，开工第一步就把字段名记入活动日志；前端不猜字段。
 
 ---
@@ -667,7 +667,7 @@ T096 成本条接口、与后续包的衔接及既有测试 (WP17)
 
 ### Dependencies
 
-- Depends on WP16.
+- Depends on WP11, WP16.
 
 ### Risks & Mitigations
 
@@ -1110,6 +1110,7 @@ T166 前端：交付页与端到端用例 (WP29)
 ### Implementation Notes
 
 - 对应 IC-12 与 IC-14 的交付部分；导出核心在 WP07，本包只做编排、清单与审批门（走 WP15 的执行入口）。
+- 本包已声明依赖 WP04（应用壳：路由与文案登记）、WP21（审批卡）与 WP22（管理台侧板）：页面挂进应用壳，演示第 9 步的「批准」在审批卡上完成。
 
 ### Parallel Opportunities
 
@@ -1117,7 +1118,7 @@ T166 前端：交付页与端到端用例 (WP29)
 
 ### Dependencies
 
-- Depends on WP08, WP15.
+- Depends on WP04, WP08, WP15, WP21, WP22.
 
 ### Risks & Mitigations
 
@@ -1146,6 +1147,7 @@ T171 前端：AI 发现条与端到端用例 (WP30)
 
 - 对应 IC-18 与 IC-19 的收尾部分。小结数据来自 `run.finished` 的 `summary`（折叠函数产出），不在前端另算。
 - 小结进入 `run.finished` 会改变事件结构：交付后要用 WP18 的场景脚本**重录六类回放夹具**并更新事件结构哈希（WP18 的 `tools/export_replay.py`；重录是本包的一个步骤）。反馈落在运行反馈实体（data-model.md Entity 29），只增不改。
+- 「AI 发现」挂载在 WP14 的质量报告页（本包已声明依赖 WP14）。
 
 ### Parallel Opportunities
 
@@ -1153,7 +1155,7 @@ T171 前端：AI 发现条与端到端用例 (WP30)
 
 ### Dependencies
 
-- Depends on WP19, WP22.
+- Depends on WP14, WP19, WP22.
 
 ### Risks & Mitigations
 
@@ -1191,7 +1193,7 @@ T177 模型接入开关、假模型模式、虚构样例与端到端用例 (WP31
 
 ### Dependencies
 
-- Depends on WP19, WP26.
+- Depends on WP19, WP21, WP26.
 
 ### Risks & Mitigations
 
@@ -1255,6 +1257,7 @@ T186 端到端验收、演示留档齐全性与验收记录定稿 (WP33)
 
 - 对应 IC-15 与 IC-21 的收口。验收记录只写事实：通过、未通过、受阻（如 NFR-007 后半句如实标为受阻）。
 - 演示留档目录 `demos/` 的齐全性核对也在这里：每个有界面的工作包都有一份留档。
+- 覆盖率门槛（NFR-005）在这里强制：用仓库已有的 `pytest-cov` 跑 `pytest tests/workbench -m "not e2e and not perf" --cov=semantica.workbench --cov-branch --cov-fail-under=90`，结果写进验收记录；低于 90% 如实标未达标，不调低门槛。
 
 ### Parallel Opportunities
 
@@ -1273,7 +1276,7 @@ T186 端到端验收、演示留档齐全性与验收记录定稿 (WP33)
 
 ## Dependency & Execution Summary
 
-- **Sequence**: {WP01} → {WP02, WP06} → {WP03, WP07} → {WP04, WP08, WP09} → {WP05, WP10, WP12, WP13, WP15, WP25} → {WP11, WP16, WP29} → {WP14, WP17, WP19} → {WP18, WP20} → {WP21, WP23} → {WP22, WP26, WP27} → {WP24, WP28, WP30, WP31, WP32} → {WP33}（同一层内没有依赖关系的工作包可并行；上一步必须先合入）。
+- **Sequence**: {WP01} → {WP02, WP06} → {WP03, WP07} → {WP04, WP08, WP09} → {WP05, WP10, WP13, WP15, WP25} → {WP11, WP16} → {WP12, WP17, WP19} → {WP14, WP18, WP20} → {WP21, WP23} → {WP22, WP26, WP27} → {WP24, WP28, WP29, WP30, WP31, WP32} → {WP33}（同一层内没有依赖关系的工作包可并行；上一步必须先合入）。
 - **Parallelization**: 同一里程碑内无依赖关系的工作包可并行（如 WP02 与 WP04、WP06 与 WP07 之后的 WP08 与 WP09、WP12 与 WP13、WP21 与 WP19/WP20 的后端部分）；文件归属互不重叠（见各提示文件的 `owned_files`）。
 - **MVP Scope**: M0 + M1（WP01–WP14）即第一个价值闭环——无模型走通「建项目 → 生成 → 质量 → 编辑 → 快照 → 序列化下载」。
 - **关键顺序约束**: M2 的任务台必须从回放夹具开始搭——先 WP16（引擎暂停）与 WP17（预算暂停最小实现），再 WP18（场景脚本 → 导出夹具 → 折叠函数），再 WP21/WP22（界面）。

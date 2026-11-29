@@ -6,12 +6,12 @@ dependencies:
 - WP16
 - WP17
 requirement_refs:
-- FR-081
 - FR-117
 - FR-120
-- FR-124
-- NFR-010
+- FR-081
 - NFR-011
+- NFR-010
+- FR-124
 planning_base_branch: feature/ontology-workbench
 merge_target_branch: feature/ontology-workbench
 branch_strategy: Planning artifacts for this mission were generated on feature/ontology-workbench. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into feature/ontology-workbench unless the human explicitly redirects the landing branch.
@@ -118,7 +118,7 @@ Use language identifiers in code blocks: ````python`,````bash`
 **先读**（都在 `kitty-specs/ontology-workbench-01M8K940/`）：
 
 - `plan.md`：IC-21；不变量 I-14、I-20、I-21；Key Tradeoffs 的「事件续传」；Risks 的 R-17、R-23；Test Strategy 的「回放」「恢复表与折叠函数」「断线续传」；Rollout 第 3 条里关于顺序的一句话。
-- `contracts/sse-events.md` 全文：连接、「快照、折叠与事件自足」、帧格式、「水位、重连与重同步」、事件类型表、典型序列、流的归属、「需要你」的取值。
+- `contracts/sse-events.md` 全文：连接、「快照与折叠函数」、帧格式、「水位、重连与重同步」、事件类型表、典型序列、流的归属、「需要你」的取值。
 - `contracts/rest-api.md`：「运行（任务）」里的 `GET /runs/{id}/replay`。
 - `contracts/a2ui-catalog.md`：「卡片挂在某一步的产物上：每条 `a2ui` 事件带 `step`」与「数字纪律」。
 - `data-model.md`：Entity 11–12（Plan、Run、RunStep）、Entity 13–15（Thread、Message、EventLog）。

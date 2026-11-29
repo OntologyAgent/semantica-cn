@@ -1,0 +1,42 @@
+{
+  "name": "semantica-workbench-ui",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Frontend of the Semantica ontology modeling workbench; builds into semantica/workbench/static/.",
+  "engines": {
+    "node": ">=24 <27"
+  },
+  "scripts": {
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b",
+    "test:shell": "node --import tsx --import ./tests/setup/dom.mjs --test tests/shell/",
+    "check:i18n": "node scripts/check-i18n.mjs",
+    "e2e": "playwright test",
+    "test:a11y": "node scripts/a11y-scan.mjs --assert"
+  },
+  "allowScripts": {
+    "esbuild": false,
+    "fsevents": false
+  },
+  "dependencies": {
+    "i18next": "^26.4.1",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "react-i18next": "^17.0.13"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.1",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^24.12.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^4.3.0",
+    "jsdom": "^26.1.0",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3",
+    "vite": "^6.4.4"
+  }
+}

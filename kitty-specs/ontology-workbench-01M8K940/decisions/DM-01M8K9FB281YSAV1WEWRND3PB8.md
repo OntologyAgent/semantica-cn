@@ -4,9 +4,9 @@
 - **Origin flow:** `plan`
 - **Slot key:** `plan.packaging.ci_wheel_integration`
 - **Input key:** `ci_wheel_integration`
-- **Status:** `deferred`
+- **Status:** `resolved`
 - **Created:** `2026-11-29T09:16:43.977006+00:00`
-- **Resolved:** `2026-11-29T09:16:55.349128+00:00`
+- **Resolved:** `2026-11-29T13:06:14.799886+00:00`
 - **Opened by:** `cli`
 - **Other answer:** `false`
 
@@ -22,13 +22,13 @@
 
 ## Final answer
 
-_(none)_
+本 mission 不把工作台前端接入上游的 CI 与发布 wheel 构建，不动上游工作流文件；前端本地构建即可，发布出的 wheel 只含 Python 接口、不含工作台页面；只新增一个独立的工作流跑工作台自己的测试；前端页面进发布包留到确认需要分发时再做。用户 2026-11-29 确认。
 
 ## Rationale
 
-涉及修改 3 个上游工作流文件，受开闭原则约束 C-001 管辖；默认不接入，待用户单独批准
+_(none)_
 
 ## Change log
 
 - `2026-11-29T09:16:43.977006+00:00` — opened
-- `2026-11-29T09:16:55.349128+00:00` — deferred
+- `2026-11-29T13:06:14.799886+00:00` — resolved (final_answer="本 mission 不把工作台前端接入上游的 CI 与发布 wheel 构建，不动上游工作流文件；前端本地构建即可，发布出的 wheel 只含 Python 接口、不含工作台页面；只新增一个独立的工作流跑工作台自己的测试；前端页面进发布包留到确认需要分发时再做。用户 2026-11-29 确认。")

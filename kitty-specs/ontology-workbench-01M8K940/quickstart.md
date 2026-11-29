@@ -62,6 +62,7 @@ cd workbench && npm run test:console                        # 同一批夹具驱
 ```
 
 真实运行（无模型脚本化模式）：
+若本机 8090 的决策服务在运行，`/api/health` 里的 `decision_model` 为 true：输入分流与术语映射建议会用它，判断留痕可在步骤展开里看到概率；不在运行时这些判断交给人，其余功能不受影响。
 
 1. 在任务台输入「生成并发布」。预期：出现计划预览（目标、预计步骤、要批准的工具、影响范围、标注为估计的耗时）；点「开始执行」。
 2. 走到「发布」这一步之前，运行停下、审批卡出现（三问齐全、写明停止时刻「将于 14:21 自动停止」）；队列顶部的「需要你」计数加一；侧栏入口出现同样的徽标；页面底部的运行条出现徽标。L0/L1 步骤没有任何确认。
@@ -78,6 +79,7 @@ cd workbench && npm run test:console                        # 同一批夹具驱
 pytest tests/workbench/run_engine tests/workbench/test_restart.py tests/workbench/test_transaction_discipline.py tests/workbench/test_stream_limits.py -q
 pytest tests/workbench/services tests/workbench/routes tests/workbench/agent -q   # 含敌意假模型
 cd workbench && npx playwright test && npm run test:a11y && python3 scripts/shoot.py approvals --widths 1440,768,390
+决策模型只做可选冒烟：`pytest tests/workbench/agent/test_judgment.py -q` 用的是固定概率的假服务，不需要 8090；真实服务的评测集校准单独运行。
 ```
 
 ## M3 — 现成本体、治理与收尾

@@ -1022,6 +1022,28 @@ paths:
             application/json:
               schema: { type: object }
 
+  /decisions/probe:
+    post:
+      tags: [meta]
+      summary: 调试与校准：对给定的状态与问题调用本地决策模型并返回概率（默认关闭长思考），结果留痕
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state, questions]
+              properties:
+                state: { type: object, additionalProperties: true }
+                questions: { type: object, additionalProperties: true }
+                think_mode: { type: string, enum: [never, auto, always], default: never }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Judgment" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -1111,6 +1133,23 @@ components:
         granted_by: { type: string }
         granted_at: { type: string, format: date-time }
         revoked_at: { type: [string, "null"], format: date-time }
+    Judgment:
+      type: object
+      properties:
+        id: { type: string }
+        purpose: { type: string, enum: [term_mapping, growth, duplicate, input_routing, audit, triage] }
+        question: { type: object, additionalProperties: true }
+        mode: { type: string, enum: [never, auto, always] }
+        answer: {}
+        probability: { type: number }
+        confidence: { type: number }
+        probabilities: { type: object, additionalProperties: { type: number } }
+        none_probability: { type: [number, "null"] }
+        thought_tokens: { type: integer }
+        latency_ms: { type: integer }
+        model: { type: string }
+        applied: { type: boolean }
+        threshold_used: { type: [number, "null"] }
     Error:
       type: object
       required: [error]
@@ -1124,11 +1163,12 @@ components:
             details: { type: object }
     Health:
       type: object
-      required: [status, capabilities, identity_configured, frontend_present]
+      required: [status, capabilities, identity_configured, frontend_present, decision_model]
       properties:
         status: { type: string, enum: [ok, degraded] }
         identity_configured: { type: boolean }
         frontend_present: { type: boolean }
+        decision_model: { type: boolean, description: 本地决策模型（/v1/systemone）是否可用 }
         capabilities:
           type: object
           properties:

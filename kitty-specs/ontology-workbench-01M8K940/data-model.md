@@ -13,6 +13,7 @@ erDiagram
   PROJECT ||--o{ RUN : has
   PROJECT ||--o{ THREAD : has
   PROJECT ||--o{ DELEGATION_GRANT : has
+  PROJECT ||--o{ JUDGMENT : records
   RUN ||--|| THREAD : has
   RUN ||--|| PLAN : follows
   RUN ||--o{ USAGE : records
@@ -101,6 +102,9 @@ erDiagram
 | source_name | str | 联合主键；来源中的原文 |
 | identifier | str | ASCII 安全标识，`[A-Za-z_][A-Za-z0-9_]*` |
 | label | str | 默认等于 `source_name` |
+| suggested_by | enum | `rule`（确定性规则）\| `decision_model`（决策模型的建议）\| `human`（人工确认或修改）；人工条目为权威 |
+| confidence | float \| None | 决策模型建议的概率 |
+| judgment_id | ULID \| None | 外键 → Judgment |
 | origin | enum | `human`（人工权威）\| `auto`（确定性占位或自动消歧） |
 | updated_at | datetime(UTC) | |
 
@@ -522,6 +526,38 @@ erDiagram
 - 执行授权与「达到所需人数」的那条决定在同一事务里产生；只有唯一的执行函数能取用它；取用时复核授权未用、依据版本仍是提案的当前版本、执行身份仍持有 `required_role`，任一不满足即作废并写审计。
 - 从页面点「发布」的人是触发执行者（记录在审计里），执行身份仍取自授权；页面上的人若不是任何一枚有效授权的执行身份，只能看到状态，不能触发执行。
 - 采用新的依据版本会让提案回到 `proposed`、作废既有授权，并把此前的决定标记为已被取代。
+## Entity 24: Judgment（判断记录，只增不改）
+
+决策模型的每一次判断都留痕：凭什么自动采用、为什么交给人，都能回看。
+
+| 字段 | 类型 | 约束 |
+|------|------|------|
+| id | ULID | 主键 |
+| project_id | ULID | 外键 |
+| run_id | ULID \| None | 外键 → Run |
+| step_seq | int \| None | |
+| purpose | enum | `term_mapping` \| `growth` \| `duplicate` \| `input_routing` \| `audit` \| `triage` |
+| state_ref | str | 状态 JSON 的工件哈希（不直接存大段状态） |
+| question | json | `{type: choice\|noul\|score, instructions, criteria}` |
+| mode | enum | `never`（默认）\| `auto` \| `always` |
+| gate | float \| None | 服务端门槛（仅 `auto` 时有意义） |
+| answer | json | 选中项 / 是否 / 分值 |
+| probability | float | 首选项的概率（是否题为「是」的概率） |
+| confidence | float | 服务返回的置信度 |
+| probabilities | json | 各选项的概率分布 |
+| none_probability | float \| None | 「都不是」的概率（选择题） |
+| thought_tokens | int | 长思考消耗的 token 数；关闭时为 0 |
+| latency_ms | int | |
+| model | str | 服务报告的模型 |
+| threshold_used | float \| None | 本次比较所用的自动生效阈值 |
+| applied | bool | 为真表示自动生效（必然可撤销）；为假表示交给人 |
+| eval_set_version | str \| None | 阈值所依据的评测集版本 |
+| created_at | datetime(UTC) | |
+
+**不变量**：
+- 只增不改；`applied` 为真的记录必须同时有 `threshold_used` 与 `eval_set_version`，且对应的变更必须是可撤销的 L1。
+- 风险级别与动作类不出现在任何判断记录的答案里——它们永不由模型判定。
+- `mode` 默认为 `never`；`auto`/`always` 只能在用户显式触发、单题、限时的场合使用，并记录 `thought_tokens`。
 ## 事务边界（原子性）
 
 | 操作 | 事务外（可重入） | 事务内（显式「立即」事务，守卫在事务内复核） |

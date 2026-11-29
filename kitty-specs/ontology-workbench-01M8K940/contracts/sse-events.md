@@ -80,6 +80,7 @@ data: {"run_id":"01J…","step":3,"status":"partial","duration_ms":2660,"result"
 | `proposal.updated` | 运行、项目 | `proposal_id, state, evidence_version, decided_by?, eligible_approvers[], at` | 提案状态或依据版本变化；各客户端据此重新获取卡面状态 |
 | `run.updated` | 运行、项目 | `run_id, status, cursor, needs_you: bool, at` | 运行状态变化；驱动任务队列与「需要你」计数。`needs_you` 是运行级事实（取值见下） |
 | `usage.updated` | 运行 | `run_id, steps_done, steps_skipped, duration_ms, prompt_tokens, completion_tokens, cost, missing_usage` | 每一步结束；成本条据此更新 |
+| `judgment.made` | 运行 | `run_id, step, purpose, question, answer, probability, applied, at` | 决策模型完成一次判断；`applied` 为真表示自动生效（可撤销） |
 | `run.finished` | 运行、项目 | `run_id, status: completed, partial, failed, stopped, stop_reason?, summary{}, at` | 运行结束；`summary` 为结束小结的数据 |
 | `resync.required` | 全部 | `first_available_seq` | 客户端水位早于保留窗口 |
 | `stream.closing` | 全部 | `reason` | 连接即将到期 |

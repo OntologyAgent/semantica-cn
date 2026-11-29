@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
-    "test:shell": "node --import tsx --import ./tests/setup/dom.mjs --test tests/shell/",
+    "test:shell": "node --import tsx --import ./tests/setup/dom.mjs --test \"tests/shell/*.test.ts\" \"tests/shell/*.test.tsx\"",
     "check:i18n": "node scripts/check-i18n.mjs",
     "e2e": "playwright test",
     "test:a11y": "node scripts/a11y-scan.mjs --assert"

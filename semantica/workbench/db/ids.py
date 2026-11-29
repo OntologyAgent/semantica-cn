@@ -33,6 +33,9 @@ def _encode(value: int, length: int) -> str:
 def new_ulid() -> str:
     """Return a new ULID; monotonic within a millisecond, time-ordered across.
 
+    Generation order equals lexical order, also right after the clock steps
+    backwards: the timestamp part never goes below the last one handed out.
+
     Returns:
         26-character Crockford Base32 string.
     """
@@ -40,7 +43,9 @@ def new_ulid() -> str:
     with _lock:
         ms = time.time_ns() // 1_000_000
         if ms <= _last_ms:
-            # Same (or slightly earlier, after a clock adjustment) millisecond.
+            # Same (or earlier, after a clock adjustment) millisecond: keep the
+            # timestamp, advance the random part.
+            ms = _last_ms
             _last_random += 1
             if _last_random >= 1 << _RANDOM_BITS:
                 # 2^80 values in one millisecond cannot really happen; wait it out.
@@ -49,7 +54,7 @@ def new_ulid() -> str:
                 _last_random = secrets.randbits(_RANDOM_BITS)
         else:
             _last_random = secrets.randbits(_RANDOM_BITS)
-        _last_ms = max(_last_ms, ms)
+        _last_ms = ms
         return _encode(ms, _TIME_LEN) + _encode(_last_random, _RANDOM_LEN)
 
 

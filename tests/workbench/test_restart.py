@@ -1,9 +1,10 @@
 """Crash-restart tests (WP02): a real ``SIGKILL`` at chosen points, then reopen.
 
 A child process opens a workspace, works up to a named injection point, prints
-a marker and kills itself. The parent reopens the workspace and asserts exactly
-what survived: nothing half-written is ever visible as complete, and nothing
-committed is ever lost.
+a marker naming that point and kills itself. The parent reopens the workspace
+and asserts exactly what survived: nothing half-written is ever visible as
+complete, and nothing committed — including work committed long before the
+crash — is ever lost.
 
 ``SIGKILL`` proves atomicity against a process crash (the operating system keeps
 the page cache). Power-loss durability rests on the ``fsync`` calls in
@@ -30,11 +31,17 @@ from tests.workbench.conftest import start_child, wait_for_line
 
 UID = "01IDENTITY0000000000000000"
 PID = "01PROJECT00000000000000000"
+MARKER = "01" + "MARKER" + "0" * 18  # 26 characters like every id
+SNAPSHOT = "01SNAPSHOT0000000000000000"
 T0 = "2026-11-29T10:00:00+00:00"
+COMMITTED = 40  # units of work committed before the one the crash interrupts
+MARKER_PAYLOAD = b"committed long before the crash"
 
 # The child: ``python -c CHILD <root> <point>``. ``point`` names the moment it
 # dies; ``none`` runs to completion (the control that proves the script itself
-# is correct). Everything before the injection point is identical for all points.
+# is correct). Everything before the injection point is identical for all
+# points: identity, project, one committed snapshot with its object, and the
+# draft pointer moved onto that snapshot.
 CHILD = r"""
 import hashlib, os, signal, sys, time
 from pathlib import Path
@@ -49,8 +56,12 @@ from semantica.workbench.repositories.identities import Identity
 from semantica.workbench.repositories.projects import Project
 from semantica.workbench.repositories.snapshots import Snapshot
 
-UID, PID = "01IDENTITY0000000000000000", "01PROJECT00000000000000000"
+UID, PID, MARKER, SNAPSHOT = (
+    "01IDENTITY0000000000000000", "01PROJECT00000000000000000",
+    "01" + "MARKER" + "0" * 18, "01SNAPSHOT0000000000000000",
+)
 T0 = "2026-11-29T10:00:00+00:00"
+COMMITTED = 40
 root, point = Path(sys.argv[1]), sys.argv[2]
 mode = point.split(".")[0]
 if mode == "row":
@@ -76,6 +87,9 @@ def unit(i):
 
 ws = open_workspace(root)
 conn = ws.connect()
+store = ArtifactStore(ws.root)
+marker_digest = store.put_bytes(b"committed long before the crash")
+marker_hash = hashlib.sha256(b"marker snapshot").hexdigest()
 with immediate(conn):
     IdentityRepository(conn).insert(
         Identity(UID, "restart tester", "h" * 64, ["modeler"], True)
@@ -84,9 +98,13 @@ with immediate(conn):
         PID, "restart project", None, "https://example.org/restart/", "1.0", 1,
         {"min_coverage": 0.8}, 0, None, None, False, UID, T0, T0,
     ))
+    SnapshotRepository(conn).insert_if_absent(Snapshot(
+        MARKER, PID, marker_hash, None, None, "imported", "0.0.0", "0.0.0", {},
+        [], "d" * 64, marker_digest, T0,
+    ))
+    ProjectRepository(conn).set_draft_head(PID, MARKER, now=T0)
 
 if mode == "artifact":
-    store = ArtifactStore(ws.root)
     payload = ("payload for " + str(root)).encode()
     if point == "artifact.temp_written":  # temp file fsynced, not yet renamed
         def replace_then_die(src, dst):
@@ -97,8 +115,8 @@ if mode == "artifact":
         die()
     with immediate(conn):
         SnapshotRepository(conn).insert_if_absent(Snapshot(
-            "01SNAPSHOT0000000000000000", PID, "c" * 64, None, None, "imported",
-            "0.0.0", "0.0.0", {}, [], "d" * 64, digest, T0,
+            SNAPSHOT, PID, "c" * 64, MARKER, None, "edited", "0.0.0", "0.0.0", {},
+            [], "e" * 64, digest, T0,
         ))
         if point == "row.before_commit":
             die()
@@ -107,11 +125,11 @@ if mode == "artifact":
 
 elif mode in ("audit", "events"):
     audit, events = AuditEventRepository(conn), EventLogRepository(conn)
-    for i in range(1, 6):  # five committed units of work
+    for i in range(1, COMMITTED + 1):
         with immediate(conn):
             unit(i)
-    with immediate(conn):  # the sixth is the one the crash interrupts, or not
-        unit(6)
+    with immediate(conn):  # the next one is the crash's, or not
+        unit(COMMITTED + 1)
         if point.endswith("before_commit"):
             die()
     if point.endswith("after_commit"):
@@ -122,10 +140,16 @@ print("DONE", flush=True)
 
 
 def _kill_at(root: Path, point: str) -> int:
-    """Run the child up to ``point``; return its exit status."""
+    """Run the child up to ``point`` (marker line must name it); return its status."""
     proc = start_child(CHILD, str(root), point)
-    wait_for_line(proc, "REACHED" if point != "none" else "DONE")
+    marker = wait_for_line(proc, "REACHED" if point != "none" else "DONE")
+    expected = "DONE" if point == "none" else f"REACHED {point}"
+    assert marker.strip() == expected, marker
     return proc.wait(timeout=30)
+
+
+def _marker_digest() -> str:
+    return hashlib.sha256(MARKER_PAYLOAD).hexdigest()
 
 
 @pytest.fixture
@@ -135,7 +159,7 @@ def root(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def crashed(root: Path) -> Callable[[str], Workspace]:
-    """Kill the child at ``point``; reopen the workspace like an app restart."""
+    """Kill the child at ``point`` and reopen the workspace like an app restart."""
 
     def run(point: str) -> Workspace:
         assert _kill_at(root, point) == -signal.SIGKILL
@@ -144,18 +168,32 @@ def crashed(root: Path) -> Callable[[str], Workspace]:
     return run
 
 
+def _committed_state(conn, root: Path) -> None:
+    """Everything committed before the injection point is still there, intact."""
+    assert ArtifactStore(root).verify(_marker_digest()) is None
+    rows = conn.execute(
+        "SELECT id, content_hash, source_artifact_hash FROM snapshots WHERE id = ?",
+        (MARKER,),
+    ).fetchall()
+    assert [tuple(r) for r in rows] == [
+        (MARKER, hashlib.sha256(b"marker snapshot").hexdigest(), _marker_digest())
+    ]
+    project = ProjectRepository(conn).get(PID)
+    assert project is not None and project.draft_head_snapshot_id == MARKER
+
+
 def test_control_child_completes(root: Path) -> None:
-    """``none`` runs the shared prologue (identity + project) and exits cleanly."""
+    """``none`` runs the shared prologue and exits cleanly."""
     assert _kill_at(root, "none") == 0
     conn = open_workspace(root).connect()
-    assert ProjectRepository(conn).get(PID) is not None
+    _committed_state(conn, root)
     assert AuditEventRepository(conn).count() == 0
     assert EventLogRepository(conn).counter(PID) == 0
-    assert conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0] == 1
 
 
 ARTIFACT_CASES = {
-    # point: (object on disk, row in the database, temp file left by the crash)
+    # point: (crashing object on disk, crashing row in the database, temp file left)
     "artifact.temp_written": (False, False, True),
     "artifact.renamed": (True, False, False),
     "row.before_commit": (True, False, False),
@@ -177,35 +215,36 @@ def test_artifact_and_row_survive_together_or_not_at_all(
         bool(leftovers) is temp_left
     ), "a crash between write and rename leaves its temp file"
 
-    workspace = open_workspace(root)
-    conn = workspace.connect()
-    rows = conn.execute("SELECT source_artifact_hash FROM snapshots").fetchall()
-    assert [r[0] for r in rows] == ([digest] if row_present else [])
+    conn = open_workspace(root).connect()
+    crashing = conn.execute(
+        "SELECT source_artifact_hash FROM snapshots WHERE id = ?", (SNAPSHOT,)
+    ).fetchall()
+    assert [r[0] for r in crashing] == ([digest] if row_present else [])
     assert list((root / "tmp").iterdir()) == [], "reopening clears the crash leftovers"
-    # Nothing but objects lives under artifacts/.
-    assert all(
-        p.is_dir() or p == store.path(p.name) for p in (root / "artifacts").rglob("*")
-    )
+    # Nothing but complete objects lives under artifacts/: whatever is there
+    # re-hashes to its key, orphan or not.
+    for present in store.hashes():
+        assert store.verify(present) is None
+    assert (digest in store.hashes()) is object_present
     if row_present:
-        assert (
-            store.verify(digest) is True
-        ), "a committed row always has an intact object behind it"
         project = ProjectRepository(conn).get(PID)
-        assert project is not None and project.pointers == (None, None)
+        assert project is not None and project.draft_head_snapshot_id == MARKER
+    _committed_state(conn, root)
 
 
 @pytest.mark.parametrize(
     "point, expected",
-    [("audit.before_commit", 5), ("audit.after_commit", 6)],
+    [("audit.before_commit", COMMITTED), ("audit.after_commit", COMMITTED + 1)],
 )
 def test_audit_chain_survives_a_crash_and_continues(
-    crashed: Callable[[str], Workspace], point: str, expected: int
+    crashed: Callable[[str], Workspace], root: Path, point: str, expected: int
 ) -> None:
     conn = crashed(point).connect()
+    _committed_state(conn, root)
     audit = AuditEventRepository(conn)
     assert audit.count() == expected
     assert audit.verify() == [], "the chain is intact after the crash"
-    assert [e.seq for e in audit.list()] == list(range(expected, 0, -1))
+    assert [e.seq for e in audit.list(limit=expected)] == list(range(expected, 0, -1))
     with immediate(conn):
         event = audit.append(
             action="project.update",
@@ -216,21 +255,20 @@ def test_audit_chain_survives_a_crash_and_continues(
             created_at=T0,
             actor_id=UID,
         )
-    assert (
-        event.seq == expected + 1
-    ), "the next entry continues the chain, it never restarts it"
-    assert event.prev_hash == audit.list()[1].entry_hash
+    assert event.seq == expected + 1, "the next entry continues the chain"
+    assert event.prev_hash == audit.list(limit=2)[1].entry_hash
     assert audit.verify() == []
 
 
 @pytest.mark.parametrize(
     "point, expected",
-    [("events.before_commit", 5), ("events.after_commit", 6)],
+    [("events.before_commit", COMMITTED), ("events.after_commit", COMMITTED + 1)],
 )
 def test_event_numbers_survive_a_crash_and_never_repeat(
-    crashed: Callable[[str], Workspace], point: str, expected: int
+    crashed: Callable[[str], Workspace], root: Path, point: str, expected: int
 ) -> None:
     conn = crashed(point).connect()
+    _committed_state(conn, root)
     events = EventLogRepository(conn)
     assert events.counter(PID) == expected == events.latest_seq(PID)
     assert len(events.since(PID, 0)) == expected
@@ -241,6 +279,4 @@ def test_event_numbers_survive_a_crash_and_never_repeat(
             payload={"after": "restart"},
             created_at=T0,
         )
-    assert (
-        seq == expected + 1
-    ), "a number handed out before the crash is never handed out again"
+    assert seq == expected + 1, "a number handed out before the crash is never reused"

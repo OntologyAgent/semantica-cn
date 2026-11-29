@@ -367,9 +367,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     for hook in STARTUP_HOOKS:
         call_hook(hook, app.state.settings)
     app.state.workbench = _current_workspace(app.state.settings)
-    yield
-    for hook in SHUTDOWN_HOOKS:
-        call_hook(hook, app.state.settings)
+    try:
+        yield
+    finally:
+        app.state.workbench = None  # no request may open a connection after this
+        for hook in SHUTDOWN_HOOKS:
+            call_hook(hook, app.state.settings)
 
 
 def require_identity() -> object:

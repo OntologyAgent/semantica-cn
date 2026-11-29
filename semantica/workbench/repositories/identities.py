@@ -48,13 +48,9 @@ class IdentityRepository(Repository):
             Identity, row, json_fields=("roles",), bool_fields=("is_preset",)
         )
 
-    def find_by_key_hash(self, api_key_hash: str) -> Identity | None:
-        row = self._conn.execute(
-            f"SELECT {_COLUMNS} FROM identities WHERE api_key_hash = ?", (api_key_hash,)
-        ).fetchone()
-        return self._to_dataclass(
-            Identity, row, json_fields=("roles",), bool_fields=("is_preset",)
-        )
+    # No lookup by api_key_hash: every identity has its own salt, so a stored
+    # hash can never be found by value. The authenticator hashes the presented
+    # key with each row's salt and compares (auth.py).
 
     def list(self) -> list[Identity]:
         rows = self._conn.execute(

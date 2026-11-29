@@ -103,7 +103,20 @@ def migrate(
     Raises:
         ValueError: On a file name that breaks the naming convention.
         MigrationChanged: When an applied file differs from its recorded hash.
+
+    Each file runs in exactly one ``BEGIN IMMEDIATE`` transaction together
+    with its own record, so a failing file leaves neither half behind. The
+    applied set is read again inside that transaction: a second runner that
+    recorded the same file in the meantime is honoured instead of colliding
+    (the one-process premise makes this rare, not impossible).
     """
+
+    def verify_applied(applied: dict[str, str]) -> None:
+        for filename, digest in applied.items():
+            recorded = files.get(filename)
+            if recorded is None or sha256_hex(recorded.read_bytes()) != digest:
+                raise MigrationChanged(filename)
+
     files: dict[str, Path] = {}
     for path in sorted(migrations_dir.glob("*.sql")):
         if not FILENAME.match(path.name):
@@ -115,20 +128,20 @@ def migrate(
 
     with immediate(conn):
         _ensure_table(conn)
-    applied = dict(applied_migrations(conn))
-    for filename, digest in applied.items():
-        recorded = files.get(filename)
-        if recorded is None or sha256_hex(recorded.read_bytes()) != digest:
-            raise MigrationChanged(filename)
+    verify_applied(dict(applied_migrations(conn)))
 
     applied_now: list[str] = []
     for filename in sorted(files):
-        if filename in applied:
-            continue
         script = files[filename].read_text(encoding="utf-8")
         digest = sha256_hex(files[filename].read_bytes())
+        statements = _statements(script)
         with immediate(conn):
-            for statement in _statements(script):
+            applied = dict(applied_migrations(conn))
+            if filename in applied:
+                if applied[filename] != digest:
+                    raise MigrationChanged(filename)
+                continue  # recorded by another runner; nothing to do
+            for statement in statements:
                 conn.execute(statement)
             conn.execute(
                 "INSERT INTO schema_migrations (filename, sha256, applied_at) "

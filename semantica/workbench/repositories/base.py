@@ -44,7 +44,15 @@ class Repository:
         return self._conn
 
     def _require_tx(self, what: str) -> None:
-        if not self._conn.in_transaction:
+        """Refuse unless the connection is inside ``immediate()``.
+
+        A deferred ``BEGIN`` or a bare ``SAVEPOINT`` opens a transaction as far
+        as SQLite is concerned, but it is not the write lock this layer
+        promises, so it does not count.
+        """
+        flagged = getattr(self._conn, "in_immediate", None)
+        open_ = self._conn.in_transaction if flagged is None else bool(flagged)
+        if not open_:
             raise TransactionRequired(f"{what} requires an open immediate transaction")
 
     @staticmethod

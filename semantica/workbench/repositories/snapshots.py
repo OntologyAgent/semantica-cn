@@ -40,14 +40,19 @@ class SnapshotRepository(Repository):
 
         Requires an open immediate transaction: the lookup and the insert must
         not interleave with another writer (the unique index is the backstop).
+        A plain ``INSERT`` is used on purpose — ``OR IGNORE`` would also swallow
+        CHECK and NOT NULL violations and hand back a snapshot that was never
+        stored.
+
+        Raises:
+            sqlite3.IntegrityError: When the row violates a constraint.
         """
         self._require_tx("snapshots.insert_if_absent")
         existing = self.get_by_hash(snapshot.project_id, snapshot.content_hash)
         if existing is not None:
             return existing
         self._conn.execute(
-            f"INSERT OR IGNORE INTO snapshots ({_COLUMNS}) VALUES"
-            f" ({', '.join('?' * 13)})",
+            f"INSERT INTO snapshots ({_COLUMNS}) VALUES ({', '.join('?' * 13)})",
             (
                 snapshot.id,
                 snapshot.project_id,

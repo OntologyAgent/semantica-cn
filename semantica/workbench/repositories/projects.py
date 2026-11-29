@@ -100,12 +100,21 @@ class ProjectRepository(Repository):
         rows = self._conn.execute(sql, (limit, offset)).fetchall()
         return self._many(Project, rows, json_fields=_JSON, bool_fields=_BOOL)
 
-    def update_fields(self, project_id: str, **fields: Any) -> None:
-        """Change editable columns; the pointers are not among them."""
+    def update_fields(self, project_id: str, *, now: str, **fields: Any) -> None:
+        """Change editable columns (never the pointers) and stamp ``updated_at``.
+
+        Args:
+            project_id: The project.
+            now: ISO 8601 UTC timestamp for ``updated_at`` (from the caller's clock).
+            fields: Any subset of :data:`EDITABLE`.
+
+        Raises:
+            ValueError: On an empty change or a column outside :data:`EDITABLE`.
+        """
         self._require_tx("projects.update_fields")
         if not fields or not set(fields) <= EDITABLE:
             raise ValueError(f"not editable via update_fields: {sorted(fields)}")
-        assignments, values = [], []
+        assignments, values = ["updated_at = ?"], [now]
         for name, value in fields.items():
             if name == "default_thresholds":
                 value = json_dumps(value)

@@ -8,6 +8,9 @@ event numbers never go backwards.
 
 from __future__ import annotations
 
+import json
+import os
+import socket
 import sqlite3
 import threading
 import time
@@ -18,6 +21,7 @@ import pytest
 
 from semantica.workbench.db.connection import (
     NestedTransaction,
+    WorkspaceError,
     WriteOutsideTransaction,
     immediate,
     open_workspace,
@@ -48,6 +52,7 @@ from semantica.workbench.repositories.snapshots import Snapshot, SnapshotReposit
 from semantica.workbench.repositories.sources import Source, SourceRepository
 
 T0 = "2026-11-29T10:00:00+00:00"
+T1 = "2026-11-29T10:05:00+00:00"
 UID = "01IDENTITY0000000000000000"
 PID = "01PROJECT00000000000000000"
 HEX = "a" * 64
@@ -100,7 +105,7 @@ def _project(conn: sqlite3.Connection, project_id: str = PID) -> Project:
 
 
 # --------------------------------------------------------------------- connection / tx
-def test_connect_enables_wal_and_foreign_keys(workspace: Path) -> None:
+def test_connection_enables_wal_and_foreign_keys(workspace: Path) -> None:
     conn = workspace.connect()
     assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
@@ -166,7 +171,7 @@ def test_immediate_cannot_nest_and_rolls_back_on_error(
     assert not conn.in_transaction
 
 
-def test_concurrent_read_modify_write_loses_no_update(workspace: Path) -> None:
+def test_concurrent_transactions_lose_no_update(workspace: Path) -> None:
     """Two connections, each read → add one → write inside BEGIN IMMEDIATE."""
     a, b = workspace.connect(), workspace.connect()
     _project(a)
@@ -254,7 +259,9 @@ def test_canonical_json_is_key_order_independent_and_utf8() -> None:
 
 
 # --------------------------------------------------------------------- repositories
-def test_project_round_trip_and_editable_fields(conn: sqlite3.Connection) -> None:
+def test_project_repository_round_trip_and_editable_fields(
+    conn: sqlite3.Connection,
+) -> None:
     project = _project(conn)
     repo = ProjectRepository(conn)
     got = repo.get(PID)
@@ -264,17 +271,17 @@ def test_project_round_trip_and_editable_fields(conn: sqlite3.Connection) -> Non
         and got.default_thresholds == {"min_coverage": 0.8}
     )
     with write_tx(conn):
-        repo.update_fields(PID, name="改名", archived=True)
+        repo.update_fields(PID, name="改名", archived=True, now=T1)
     edited = repo.get(PID)
-    assert (edited.name, edited.archived) == ("改名", True)
+    assert (edited.name, edited.archived, edited.updated_at) == ("改名", True, T1)
     assert (
-        replace(edited, name="示例项目", archived=False) == project
+        replace(edited, name="示例项目", archived=False, updated_at=T0) == project
     ), "nothing else changed"
     with pytest.raises(ValueError):
         with write_tx(conn):
-            repo.update_fields(PID, draft_head_snapshot_id="x")
+            repo.update_fields(PID, draft_head_snapshot_id="x", now=T1)
     with pytest.raises(TransactionRequired):
-        repo.update_fields(PID, name="无事务")
+        repo.update_fields(PID, name="无事务", now=T1)
 
 
 def test_project_pointers_move_only_inside_a_transaction(
@@ -282,7 +289,6 @@ def test_project_pointers_move_only_inside_a_transaction(
 ) -> None:
     repo = ProjectRepository(conn)
     _project(conn)
-    assert not hasattr(repo, "set_pointers")
     for call in (
         lambda: repo.set_draft_head(PID, "01S", now=T0),
         lambda: repo.set_published_head(PID, "01P", now=T0),
@@ -308,7 +314,7 @@ def test_project_pointers_move_only_inside_a_transaction(
             )
 
 
-def test_source_and_diff_round_trip(conn: sqlite3.Connection) -> None:
+def test_source_and_diff_repositories_round_trip(conn: sqlite3.Connection) -> None:
     _project(conn)
     sources, diffs = SourceRepository(conn), DiffRepository(conn)
     source = Source(
@@ -354,7 +360,9 @@ def test_source_and_diff_round_trip(conn: sqlite3.Connection) -> None:
     assert diffs.get(diff.id) == diff
 
 
-def test_snapshot_is_deduplicated_per_content_hash(conn: sqlite3.Connection) -> None:
+def test_snapshot_repository_deduplicates_per_content_hash(
+    conn: sqlite3.Connection,
+) -> None:
     _project(conn)
     repo = SnapshotRepository(conn)
     base = Snapshot(
@@ -385,7 +393,9 @@ def test_snapshot_is_deduplicated_per_content_hash(conn: sqlite3.Connection) -> 
     assert repo.list(PID) == [first]
 
 
-def test_quality_report_and_identity_round_trip(conn: sqlite3.Connection) -> None:
+def test_quality_report_and_identity_repositories_round_trip(
+    conn: sqlite3.Connection,
+) -> None:
     _project(conn)
     reports = QualityReportRepository(conn)
     run_id = _ulid("N")  # created_by_run_id has a foreign key; keep it a real run later
@@ -502,9 +512,7 @@ def test_database_refuses_editing_audit_rows(
     assert conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0] == 1
 
 
-def test_verify_reports_a_row_edited_behind_the_triggers(
-    conn: sqlite3.Connection,
-) -> None:
+def _four_audit_rows(conn: sqlite3.Connection) -> AuditEventRepository:
     _project(conn)
     audit = AuditEventRepository(conn)
     with write_tx(conn):
@@ -518,18 +526,85 @@ def test_verify_reports_a_row_edited_behind_the_triggers(
                 created_at=T0,
                 project_id=PID,
                 actor_id=UID,
+                assurance="local",
             )
     with immediate(conn):  # an attacker with direct database access
         conn.execute("DROP TRIGGER audit_events_reject_update")
-        conn.execute(
-            "UPDATE audit_events SET outcome = 'allowed', detail = '{}' WHERE seq = 3"
-        )
-    breaks = audit.verify()
-    assert [b.seq for b in breaks] == [3]
-    assert breaks[0].reason == "entry_hash does not match the row"
-    # Changing the seq itself breaks both the numbering and the link.
-    with immediate(conn):
         conn.execute("DROP TRIGGER audit_events_reject_delete")
+    return audit
+
+
+#: Every hashed column of the audit row (except ``seq``) with a value that is
+#: valid for the schema but different from what was appended.
+TAMPERS = {
+    "project_id": "NULL",
+    "actor_id": "NULL",
+    "assurance": "NULL",
+    "action": "'other.action'",
+    "object_type": "'other'",
+    "object_id": "'other'",
+    "outcome": "'denied'",
+    "detail": "'{\"tampered\": true}'",
+    "evidence_hash": "'" + "a" * 64 + "'",
+    "policy_hash": "'" + "b" * 64 + "'",
+    "prev_hash": "'x'",
+    "created_at": f"'{T1}'",
+}
+
+
+def test_audit_chain_covers_every_hashed_column() -> None:
+    from semantica.workbench.repositories.audit_events import _HASHED_FIELDS
+
+    assert set(TAMPERS) == set(_HASHED_FIELDS) - {
+        "seq"
+    }, "a new hashed field needs a case"
+
+
+@pytest.mark.parametrize("column, value", sorted(TAMPERS.items()))
+def test_audit_verify_reports_a_row_edited_behind_the_triggers(
+    conn: sqlite3.Connection, column: str, value: str
+) -> None:
+    audit = _four_audit_rows(conn)
+    with immediate(conn):
+        conn.execute(f"UPDATE audit_events SET {column} = {value} WHERE seq = 3")
+    breaks = audit.verify()
+    assert [(b.seq, b.reason) for b in breaks if "entry_hash" in b.reason] == [
+        (3, "entry_hash does not match the row")
+    ], f"editing {column} must be visible"
+    assert {b.seq for b in breaks} == {3}, "the other rows still verify"
+
+
+def test_audit_verify_reports_a_rewritten_link(conn: sqlite3.Connection) -> None:
+    """Editing a row and re-hashing it breaks the chain at the next row."""
+    from semantica.workbench.repositories.audit_events import compute_entry_hash
+
+    audit = _four_audit_rows(conn)
+    with immediate(conn):
+        row = conn.execute("SELECT * FROM audit_events WHERE seq = 3").fetchone()
+        values = {name: row[name] for name in row.keys() if name != "entry_hash"}
+        values["detail"] = {"tampered": True}  # the hash covers the parsed detail
+        conn.execute(
+            "UPDATE audit_events SET detail = ?, entry_hash = ? WHERE seq = 3",
+            (json.dumps(values["detail"], sort_keys=True), compute_entry_hash(values)),
+        )
+    assert [(b.seq, b.reason) for b in audit.verify()] == [
+        (4, "prev_hash does not link to the previous entry")
+    ]
+
+
+def test_audit_verify_reports_a_deleted_row(conn: sqlite3.Connection) -> None:
+    audit = _four_audit_rows(conn)
+    with immediate(conn):
+        conn.execute("DELETE FROM audit_events WHERE seq = 2")
+    assert [(b.seq, b.reason) for b in audit.verify()] == [
+        (3, "seq not consecutive (expected 2)"),
+        (3, "prev_hash does not link to the previous entry"),
+    ]
+
+
+def test_audit_verify_reports_a_renumbered_row(conn: sqlite3.Connection) -> None:
+    audit = _four_audit_rows(conn)
+    with immediate(conn):
         conn.execute("UPDATE audit_events SET seq = 9 WHERE seq = 2")
     reasons = {(b.seq, b.reason) for b in audit.verify()}
     assert any("not consecutive" in r for _, r in reasons) and any(
@@ -646,8 +721,26 @@ def test_event_numbers_come_from_a_counter_that_prune_never_touches(
 
 
 def test_workspace_hook_and_request_connection(settings, client_factory) -> None:
+    from fastapi import Depends
 
-    client = client_factory(settings)
+    from semantica.workbench.db.connection import Connection, get_connection
+
+    seen: list[sqlite3.Connection] = []
+
+    def count(conn: sqlite3.Connection = Depends(get_connection)) -> dict:
+        seen.append(conn)
+        return {
+            "identities": conn.execute("SELECT COUNT(*) FROM identities").fetchone()[0]
+        }
+
+    def boom(conn: sqlite3.Connection = Depends(get_connection)) -> dict:
+        seen.append(conn)
+        conn.execute("SELECT 1")
+        raise RuntimeError("handler failed after using the connection")
+
+    client = client_factory(settings, client_kwargs={"raise_server_exceptions": False})
+    client.app.add_api_route("/api/__count2", count)
+    client.app.add_api_route("/api/__boom", boom)
     with client:
         workspace = client.app.state.workbench
         assert workspace is not None and workspace.root == settings.root
@@ -655,20 +748,15 @@ def test_workspace_hook_and_request_connection(settings, client_factory) -> None
         assert {"artifacts", "sources", "tmp", "workspace.db"} <= {
             p.name for p in settings.root.iterdir()
         }
-        from fastapi import Depends
-
-        from semantica.workbench.db.connection import get_connection
-
-        def count(conn: sqlite3.Connection = Depends(get_connection)) -> dict:
-            return {
-                "identities": conn.execute(
-                    "SELECT COUNT(*) FROM identities"
-                ).fetchone()[0]
-            }
-
-        client.app.add_api_route("/api/__count2", count)
         assert client.get("/api/__count2").json() == {"identities": 0}
-    assert client.app.state.workbench is not None
+        assert client.get("/api/__count2").json() == {"identities": 0}
+        assert client.get("/api/__boom").status_code == 500
+    assert len(seen) == 3 and all(isinstance(c, Connection) for c in seen)
+    for used in seen:
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            used.execute("SELECT 1")  # closed when the request ended, success or not
+    assert client.app.state.workbench is None
+    assert client.get("/api/__count2").status_code == 503, "closed app stays closed"
 
 
 def test_request_connection_fails_closed_without_a_workspace(
@@ -688,3 +776,181 @@ def test_request_connection_fails_closed_without_a_workspace(
     response = client.get("/api/__needs")
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "WORKSPACE_NOT_OPEN"
+
+
+# ----------------------------------------------------------- review cycle 1 additions
+def test_snapshot_repository_refuses_an_invalid_row_instead_of_ignoring_it(
+    conn: sqlite3.Connection,
+) -> None:
+    _project(conn)
+    repo = SnapshotRepository(conn)
+    good = Snapshot(
+        _ulid("S"), PID, HEX, None, None, "generated", "k", "a", {}, [], "t", None, T0
+    )
+    for broken in (
+        replace(good, content_hash="abc"),  # CHECK (length = 64)
+        replace(good, kernel_version=None),  # NOT NULL
+        replace(good, created_at=None),
+        replace(good, project_id=_ulid("NOPE")),  # foreign key
+    ):
+        with pytest.raises(sqlite3.IntegrityError):
+            with write_tx(conn):
+                repo.insert_if_absent(broken)
+    assert conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0] == 0
+    with write_tx(conn):
+        stored = repo.insert_if_absent(good)
+        again = repo.insert_if_absent(replace(good, id=_ulid("T")))
+    assert stored.id == again.id == good.id, "the same content is one row"
+
+
+def test_guard_covers_cursors_comments_ctes_ddl_and_pragmas(
+    conn: sqlite3.Connection,
+) -> None:
+    _project(conn)
+    identity_row = "INSERT INTO identities (id, display_name, api_key_hash, roles)"
+    values = " VALUES ('01XXXXXXXXXXXXXXXXXXXXXXXX', 'y', 'z', '[]')"
+    refused = [
+        identity_row + values,  # the plain case, as a control
+        "-- a comment first\n" + identity_row + values,
+        "/* a block comment */ " + identity_row + values,
+        "WITH x AS (SELECT 1) UPDATE identities SET display_name = 'z'",
+        "WITH x AS (SELECT 1) DELETE FROM identities",
+        "SAVEPOINT sneak",
+        "BEGIN",
+        "BEGIN DEFERRED",
+        "BEGIN TRANSACTION",
+        "DROP TABLE identities",
+        "DROP TRIGGER audit_events_reject_update",
+        "CREATE TABLE sneak (x)",
+        "ALTER TABLE identities RENAME COLUMN display_name TO n",
+        "PRAGMA journal_mode=DELETE",
+        "PRAGMA foreign_keys=OFF",
+        "VACUUM",
+        "",
+    ]
+    for sql in refused:
+        for run in (
+            conn.execute,
+            conn.cursor().execute,
+            lambda statement, *a: conn.executemany(statement, []),
+        ):
+            with pytest.raises(WriteOutsideTransaction, match="outside an immediate"):
+                run(sql)
+        assert not conn.in_transaction, sql
+    assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    assert conn.execute("SELECT COUNT(*) FROM identities").fetchone()[0] == 1
+    assert [
+        r[0]
+        for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+    ] != []
+    for read in (  # a comment in front of a read does not make it a write
+        "-- lookup\nSELECT COUNT(*) FROM identities",
+        "/* lookup */ PRAGMA foreign_keys",
+    ):
+        assert conn.execute(read).fetchone() is not None, read
+    with immediate(conn):  # the same write is fine inside immediate()
+        conn.cursor().execute(
+            identity_row.replace("XXXXXXXXXXXXXXXXXXXXXXXX", "YYYYYYYYYYYYYYYYYYYY")
+            + values
+        )
+    assert conn.execute("SELECT COUNT(*) FROM identities").fetchone()[0] == 2
+
+
+def test_the_immediate_flag_lives_exactly_as_long_as_the_transaction(
+    conn: sqlite3.Connection,
+) -> None:
+    _project(conn)
+    repo = ProjectRepository(conn)
+    assert not conn.in_immediate
+    with pytest.raises(TransactionRequired):  # nothing open
+        repo.update_fields(PID, name="x", now=T1)
+    with immediate(conn):
+        assert conn.in_immediate and conn.in_transaction
+        repo.update_fields(PID, name="committed", now=T1)
+    assert not conn.in_immediate and not conn.in_transaction
+    with pytest.raises(RuntimeError):
+        with immediate(conn):
+            assert conn.in_immediate
+            repo.update_fields(PID, name="rolled back", now=T1)
+            raise RuntimeError("boom")
+    assert not conn.in_immediate and not conn.in_transaction
+    with pytest.raises(WriteOutsideTransaction):  # the flag is gone with the rollback
+        conn.execute("UPDATE projects SET name = 'late'")
+    with pytest.raises(TransactionRequired):
+        repo.update_fields(PID, name="late", now=T1)
+    assert repo.get(PID).name == "committed"
+
+
+def test_event_numbers_never_come_from_the_retained_rows(
+    conn: sqlite3.Connection,
+) -> None:
+    _project(conn)
+    events = EventLogRepository(conn)
+    with write_tx(conn):
+        for n in range(16):
+            events.append(
+                project_id=PID, event_type="step", payload={"n": n}, created_at=T0
+            )
+    with write_tx(conn):
+        assert events.prune(PID, up_to_seq=events.latest_seq(PID)) == 16
+    assert events.since(PID, 0) == []  # nothing retained
+    assert events.counter(PID) == events.latest_seq(PID) == 16
+    with write_tx(conn):
+        assert (
+            events.append(project_id=PID, event_type="step", payload={}, created_at=T0)
+            == 17
+        )
+
+
+def test_clear_tmp_handles_every_kind_of_leftover() -> None:
+    import shutil
+    import tempfile
+
+    from semantica.workbench.db.connection import clear_tmp
+
+    # macOS limits Unix socket paths to about 100 characters: stay near /tmp.
+    tmp = Path(tempfile.mkdtemp(prefix="sk-tmp-", dir="/tmp")) / "tmp"
+    (tmp / "dir").mkdir(parents=True)
+    (tmp / "dir" / "file").write_text("x")
+    (tmp / "file").write_text("x")
+    (tmp / "link").symlink_to(tmp / "file")
+    (tmp / "dirlink").symlink_to(tmp / "dir", target_is_directory=True)
+    os.mkfifo(tmp / "fifo")
+    listener = socket.socket(socket.AF_UNIX)
+    listener.bind(str(tmp / "socket"))
+    assert clear_tmp(tmp) == 6
+    assert list(tmp.iterdir()) == []
+    listener.close()
+    shutil.rmtree(tmp.parent)
+
+
+def test_a_symlinked_tmp_directory_is_refused(tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "precious").write_text("keep")
+    root = tmp_path / "ws"
+    root.mkdir()
+    (root / "tmp").symlink_to(elsewhere, target_is_directory=True)
+    with pytest.raises(WorkspaceError, match="symlink"):
+        open_workspace(root)
+    assert (elsewhere / "precious").read_text() == "keep"
+
+
+def test_ulids_stay_monotonic_when_the_clock_steps_backwards(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import semantica.workbench.db.ids as ids
+
+    real = ids.time.time_ns
+    offset = 0
+    monkeypatch.setattr(ids.time, "time_ns", lambda: real() + offset)
+    before = [new_ulid() for _ in range(20)]
+    offset = -5_000_000_000  # the clock jumps five seconds backwards
+    after = [new_ulid() for _ in range(20)]
+    everything = before + after
+    assert len(set(everything)) == 40
+    assert everything == sorted(everything), "generation order is still lexical order"
+    assert min(ulid_timestamp(u) for u in after) >= max(
+        ulid_timestamp(u) for u in before
+    )

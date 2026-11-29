@@ -32,7 +32,7 @@ def test_round_trip_and_key_form(store: ArtifactStore) -> None:
     assert digest == HEX and len(digest) == 64
     assert store.exists(digest) and store.read_bytes(digest) == DATA
     assert store.path(digest) == store.objects_dir / HEX[:2] / HEX
-    assert store.verify(digest) is True
+    assert store.verify(digest) is None
     assert ref(digest) == "sha256:" + HEX and unref(ref(digest)) == digest
     assert unref(digest) == digest
 
@@ -142,3 +142,73 @@ def test_bare_hashes_are_rejected_only_where_a_reference_is_expected(
     """``path``/``read_bytes``/``exists`` take bare hashes, not ``sha256:`` refs."""
     with pytest.raises(ArtifactKeyError):
         store.path(ref("a" * 64))
+
+
+def test_the_temp_file_is_removed_when_another_writer_wins_the_race(
+    store: ArtifactStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between our write and our rename the object appears: our temp file goes."""
+    real_fsync = os.fsync
+
+    def fsync_and_sneak_in(fd: int) -> None:
+        real_fsync(fd)
+        sneaked = store.objects_dir / HEX[:2]
+        sneaked.mkdir(parents=True, exist_ok=True)
+        (sneaked / HEX).write_bytes(DATA)
+
+    monkeypatch.setattr(os, "fsync", fsync_and_sneak_in)
+    assert store.put_bytes(DATA) == HEX
+    assert list(store.tmp_dir.iterdir()) == []
+    assert store.read_bytes(HEX) == DATA
+
+
+def test_writes_are_fsynced_before_the_rename_and_the_directory_after(
+    store: ArtifactStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[tuple[str, str]] = []
+    real = {name: getattr(os, name) for name in ("fsync", "replace", "open", "close")}
+    real_builtin_open = builtins.open
+
+    def fsync(fd: int) -> None:
+        events.append(("fsync", ""))
+        real["fsync"](fd)
+
+    def replace(src: Any, dst: Any) -> None:
+        events.append(("rename", Path(dst).name))
+        real["replace"](src, dst)
+
+    def os_open(path: Any, *args: Any, **kwargs: Any) -> int:
+        if isinstance(path, Path) and path.is_dir():
+            events.append(("open-dir", path.name))
+        return real["open"](path, *args, **kwargs)
+
+    def spy_open(file: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        if "w" in mode:
+            events.append(("write", Path(file).name))
+        return real_builtin_open(file, mode, *args, **kwargs)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(os, "open", os_open)
+    monkeypatch.setattr(builtins, "open", spy_open)
+    store.put_bytes(DATA)
+    assert [kind for kind, _ in events] == [
+        "write",
+        "fsync",  # the temp file, before the rename
+        "rename",
+        "open-dir",
+        "fsync",  # the shard directory, after the rename
+    ]
+    assert events[0][1].endswith(".tmp") and events[2][1] == HEX
+    assert events[3][1] == HEX[:2]
+
+
+def test_verify_raises_for_a_missing_object_and_ref_validates(
+    store: ArtifactStore,
+) -> None:
+    with pytest.raises(FileNotFoundError):
+        store.verify(HEX)
+    assert store.verify(store.put_bytes(DATA)) is None
+    for bad in ("", "abc", "A" * 64, "sha256:" + "a" * 64, None, 42):
+        with pytest.raises(ArtifactKeyError):
+            ref(cast(Any, bad))

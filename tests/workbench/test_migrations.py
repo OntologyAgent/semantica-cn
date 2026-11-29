@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from semantica.workbench.db.connection import connect, immediate
+from semantica.workbench.db.hashing import sha256_hex
 from semantica.workbench.db.migrations import (
     MIGRATIONS_DIR,
     MigrationChanged,
@@ -202,6 +203,24 @@ def test_schema_has_exactly_the_expected_tables_triggers_and_views(
         for suffix in ("reject_update", "reject_delete")
     }
     assert _objects(migrated, "trigger") == expected_triggers
+    # Named indexes (SQLite's own ``sqlite_autoindex_*`` for inline keys excluded).
+    assert _objects(migrated, "index") - {
+        name for name in _objects(migrated, "index") if name.startswith("sqlite_")
+    } == {
+        "term_maps_identifier_per_kind",
+        "term_maps_relation_field_no_collision",
+        "snapshots_parent",
+        "proposals_project",
+        "execution_grants_one_live_per_evidence",
+        "execution_grants_one_used_per_proposal",
+        "runs_project_status",
+        "threads_one_per_run",
+        "threads_one_per_page",
+        "threads_one_active_input",
+        "alignments_label",
+        "event_log_created",
+        "event_log_stream",
+    }
 
 
 def test_schema_sql_never_reads_a_clock_and_has_no_real_money(
@@ -513,12 +532,157 @@ def test_json_enum_and_boolean_columns_reject_bad_values(
             " VALUES (?, 'p', 'ftp://example.org/x/', '{}', ?, ?, ?)",
             (_ulid("H"), i, T0, T0),
         ),
+        (  # a TEXT PRIMARY KEY does not imply NOT NULL in SQLite; the schema must
+            "INSERT INTO projects (id, name, base_uri, default_thresholds, created_by,"
+            " created_at, updated_at)"
+            " VALUES (NULL, 'p', 'https://example.org/x/', '{}', ?, ?, ?)",
+            (i, T0, T0),
+        ),
+        (  # SQLite ranks text above every number: 'abc' >= 1 would be true
+            "INSERT INTO projects (id, name, base_uri, default_thresholds,"
+            " default_min_occurrences, created_by, created_at, updated_at)"
+            " VALUES (?, 'p', 'https://example.org/x/', '{}', 'abc', ?, ?, ?)",
+            (_ulid("J"), i, T0, T0),
+        ),
     ]
     for sql, params in bad:
         with pytest.raises(sqlite3.IntegrityError):
             with immediate(migrated):
                 migrated.execute(sql, params)
         assert migrated.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+
+
+def test_hash_columns_are_lowercase_hex(migrated: sqlite3.Connection) -> None:
+    ids = _minimal(migrated)
+    for bad_hash in ("z" * 64, "A" * 64, "a" * 63, "a" * 65, "g" * 64):
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            with immediate(migrated):
+                migrated.execute(
+                    "INSERT INTO snapshots (id, project_id, content_hash, origin,"
+                    " kernel_version, adapter_version, params,"
+                    " source_fingerprints, term_map_hash, created_at)"
+                    " VALUES (?, ?, ?, 'edited', 'k', 'a', '{}', '[]', 't', ?)",
+                    (_ulid("Z", 3), ids["PROJ"], bad_hash, T0),
+                )
+    with immediate(migrated):  # a real hash is accepted
+        migrated.execute(
+            "INSERT INTO snapshots (id, project_id, content_hash, origin,"
+            " kernel_version, adapter_version, params,"
+            " source_fingerprints, term_map_hash, created_at)"
+            " VALUES (?, ?, ?, 'edited', 'k', 'a', '{}', '[]', 't', ?)",
+            (_ulid("Z", 4), ids["PROJ"], "0123456789abcdef" * 4, T0),
+        )
+    for bad_hash in ("z" * 64, "A" * 64):  # the other two hash columns
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            with immediate(migrated):
+                migrated.execute(
+                    "INSERT INTO plans (id, run_id, goal, steps, tools, impact,"
+                    " estimates, source, fingerprint, created_at)"
+                    " VALUES (?, ?, 'g', '[]', '[]', '{}', '{}', 'scripted', ?, ?)",
+                    (_ulid("Z", 6), ids["RUN"], bad_hash, T0),
+                )
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            with immediate(migrated):
+                migrated.execute(
+                    "INSERT INTO audit_events (seq, action, object_type, object_id,"
+                    " outcome, detail, prev_hash, entry_hash, created_at)"
+                    " VALUES (9, 'a', 't', 'o', 'allowed', '{}', '', ?, ?)",
+                    (bad_hash, T0),
+                )
+
+
+#: table -> its key columns, transcribed from data-model.md
+KEYS = {
+    "identities": ("id",),
+    "projects": ("id",),
+    "sources": ("id",),
+    "term_maps": ("project_id", "kind", "source_name"),
+    "snapshots": ("id",),
+    "import_censuses": ("snapshot_id",),
+    "quality_reports": ("id",),
+    "diffs": ("id",),
+    "proposals": ("id",),
+    "decisions": ("id",),
+    "published_versions": ("id",),
+    "execution_grants": ("id",),
+    "evidence_versions": ("proposal_id", "version"),
+    "plans": ("id",),
+    "runs": ("id",),
+    "run_steps": ("id",),
+    "tool_calls": ("id",),
+    "threads": ("id",),
+    "messages": ("id",),
+    "event_counters": ("project_id",),
+    "event_log": ("project_id", "seq"),
+    "export_bundles": ("id",),
+    "audit_events": ("seq",),
+    "usage": ("run_id", "step_seq", "attempt"),
+    "budgets": ("project_id", "period"),
+    "delegation_grants": ("project_id", "action_class", "initiator_id"),
+    "judgments": ("id",),
+    "view_states": ("id",),
+    "capability_questions": ("id",),
+    "requirements": ("id",),
+    "alignments": ("id",),
+    "modeling_governance": ("project_id",),
+    "run_feedback": ("id",),
+    "adjudications": ("id",),
+}
+
+
+def test_every_primary_key_is_declared_not_null_and_enforced(
+    migrated: sqlite3.Connection,
+) -> None:
+    """Each key exists as declared, rejects NULL and rejects a duplicate row."""
+    _minimal(migrated)
+    project = migrated.execute("SELECT id FROM projects").fetchone()[0]
+    with immediate(migrated):  # the two tables _minimal() leaves empty
+        migrated.execute(
+            "INSERT INTO event_counters (project_id, last_seq) VALUES (?, 1)",
+            (project,),
+        )
+        migrated.execute(
+            "INSERT INTO event_log (project_id, seq, event_type, payload, created_at)"
+            " VALUES (?, 1, 'a', '{}', ?)",
+            (project, T0),
+        )
+    assert set(KEYS) == TABLES
+    for table, key in KEYS.items():
+        info = list(migrated.execute(f"PRAGMA table_info({table})"))
+        assert tuple(r["name"] for r in info if r["pk"]) == key, table
+        for column in (r for r in info if r["pk"]):
+            # INTEGER PRIMARY KEY is the rowid alias and never stores NULL;
+            # every other key column must be declared NOT NULL.
+            assert column["notnull"] or column["type"] == "INTEGER", (
+                table,
+                column["name"],
+            )
+        cols = [r["name"] for r in info]
+        row = dict(migrated.execute(f"SELECT * FROM {table} LIMIT 1").fetchone())
+        with pytest.raises(sqlite3.IntegrityError, match="UNIQUE constraint failed"):
+            with immediate(migrated):
+                migrated.execute(
+                    f"INSERT INTO {table} ({', '.join(cols)})"
+                    f" VALUES ({', '.join('?' * len(cols))})",
+                    tuple(row[c] for c in cols),
+                )
+        # A NULL key is rejected — except for the rowid alias, where SQLite
+        # assigns a number instead. Only checked where NULL in the key would be
+        # the only violation of the duplicated row.
+        key_types = {r["name"]: r["type"] for r in info if r["pk"]}
+        rowid_alias = key_types == {key[0]: "INTEGER"}
+        others_present = all(row[c] is not None for c in cols if c not in key)
+        if not rowid_alias and others_present:
+            nulls = tuple(None if c in key else row[c] for c in cols)
+            with pytest.raises(
+                sqlite3.IntegrityError, match="NOT NULL constraint failed"
+            ):
+                with immediate(migrated):
+                    migrated.execute(
+                        f"INSERT INTO {table} ({', '.join(cols)})"
+                        f" VALUES ({', '.join('?' * len(cols))})",
+                        nulls,
+                    )
 
 
 def _second_proposal(conn: sqlite3.Connection, ids: dict[str, str]) -> str:
@@ -724,3 +888,94 @@ def test_append_only_tables_refuse_update_and_delete(
                 with immediate(migrated):
                     migrated.execute(sql)
     assert migrated.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_a_file_recorded_by_another_runner_is_skipped_not_replayed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The applied set is read again inside the file's own transaction."""
+    import semantica.workbench.db.migrations as migrations
+
+    _write(tmp_path, "001_init.sql", "CREATE TABLE a (x INTEGER);")
+    conn = connect(tmp_path / "db.sqlite")
+    real = migrations.applied_migrations
+    calls = 0
+
+    def another_runner_wins(conn_: sqlite3.Connection) -> list[tuple[str, str]]:
+        nonlocal calls
+        calls += 1
+        recorded = real(conn_)
+        if calls == 2:  # after our first read, before the file's transaction
+            digest = sha256_hex((tmp_path / "001_init.sql").read_bytes())
+            conn_.execute(
+                "INSERT INTO schema_migrations VALUES (?,?,?)",
+                ("001_init.sql", digest, T0),
+            )
+            return [("001_init.sql", digest)]
+        return recorded
+
+    monkeypatch.setattr(migrations, "applied_migrations", another_runner_wins)
+    assert migrate(conn, tmp_path, now=NOW) == []
+    assert [r[0] for r in conn.execute("SELECT filename FROM schema_migrations")] == [
+        "001_init.sql"
+    ]
+    assert "a" not in _objects(
+        conn, "table"
+    ), "the file was not replayed over the other runner"
+
+
+def test_run_step_sequences_start_at_one(migrated: sqlite3.Connection) -> None:
+    ids = _minimal(migrated)
+    for seq in (0, -1, "abc"):
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            with immediate(migrated):
+                migrated.execute(
+                    "INSERT INTO run_steps (id, run_id, seq, title, status)"
+                    " VALUES (?, ?, ?, 's', 'completed')",
+                    (_ulid("Z", 5), ids["RUN"], seq),
+                )
+
+
+def test_every_integer_column_rejects_non_numeric_text(
+    migrated: sqlite3.Connection,
+) -> None:
+    """SQLite ranks text above numbers, so a bare ``col >= n`` would let 'abc' through.
+
+    Every integer column is probed with ``'abc'`` on the minimal row. A column
+    that is also part of a foreign key is rejected by that key instead of by
+    its CHECK; either way the value must not get in.
+    """
+    _minimal(migrated)
+    project = migrated.execute("SELECT id FROM projects").fetchone()[0]
+    with immediate(migrated):
+        migrated.execute(
+            "INSERT INTO event_counters (project_id, last_seq) VALUES (?, 1)",
+            (project,),
+        )
+        migrated.execute(
+            "INSERT INTO event_log (project_id, seq, event_type, payload, created_at)"
+            " VALUES (?, 1, 'a', '{}', ?)",
+            (project, T0),
+        )
+        for trigger in _objects(migrated, "trigger"):  # probes go through UPDATE
+            migrated.execute(f"DROP TRIGGER {trigger}")
+    checked = 0
+    for table in sorted(TABLES):
+        info = list(migrated.execute(f"PRAGMA table_info({table})"))
+        integers = [r["name"] for r in info if r["type"] == "INTEGER"]
+        if (
+            not integers
+            or migrated.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+        ):
+            continue
+        for column in integers:
+            with pytest.raises(sqlite3.IntegrityError):
+                with immediate(migrated):
+                    migrated.execute(
+                        f"UPDATE {table} SET {column} = 'abc' WHERE rowid ="
+                        f" (SELECT MIN(rowid) FROM {table})"
+                    )
+            stored = migrated.execute(f"SELECT typeof({column}) FROM {table} LIMIT 1")
+            assert stored.fetchone()[0] != "text", (table, column)  # nothing changed
+            checked += 1
+    assert checked >= 25, checked

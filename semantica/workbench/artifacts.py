@@ -39,9 +39,24 @@ class ArtifactKeyError(ValueError):
         self.key = key
 
 
+def check_hash(digest: str) -> str:
+    """Return ``digest`` if it is a 64-character lowercase hex SHA-256.
+
+    Raises:
+        ArtifactKeyError: Otherwise.
+    """
+    if not isinstance(digest, str) or not _HEX.match(digest):
+        raise ArtifactKeyError(digest)
+    return digest
+
+
 def ref(digest: str) -> str:
-    """Return the wire/reference form ``sha256:<hex>`` used in contracts."""
-    return PREFIX + digest
+    """Return the wire/reference form ``sha256:<hex>`` used in contracts.
+
+    Raises:
+        ArtifactKeyError: If ``digest`` is not a bare hex hash.
+    """
+    return PREFIX + check_hash(digest)
 
 
 def unref(reference: str) -> str:
@@ -67,9 +82,7 @@ class ArtifactStore:
 
     @staticmethod
     def _check(digest: str) -> str:
-        if not isinstance(digest, str) or not _HEX.match(digest):
-            raise ArtifactKeyError(digest)
-        return digest
+        return check_hash(digest)
 
     def path(self, digest: str) -> Path:
         """Return the object path for ``digest`` (validated, no I/O)."""
@@ -105,9 +118,10 @@ class ArtifactStore:
             target.parent.mkdir(parents=True, exist_ok=True)
             os.replace(tmp, target)
             self._fsync_dir(target.parent)
-        except BaseException:
+        finally:
+            # After a successful rename the temp file no longer exists; on any
+            # other exit (error, or the concurrent hit above) it is removed.
             tmp.unlink(missing_ok=True)
-            raise
         return digest
 
     @staticmethod
@@ -120,18 +134,17 @@ class ArtifactStore:
         finally:
             os.close(fd)
 
-    def verify(self, digest: str) -> bool:
+    def verify(self, digest: str) -> None:
         """Re-hash the stored object; raise if it does not match its key.
 
         Raises:
             ArtifactCorrupted: On a mismatch (the object is left in place as
                 evidence; it is never deleted automatically).
+            FileNotFoundError: If the object is absent.
         """
         stored = self.read_bytes(digest)
-        actual = self.hash_bytes(stored)
-        if actual != digest:
+        if self.hash_bytes(stored) != digest:
             raise ArtifactCorrupted(digest)
-        return True
 
     def exists(self, digest: str) -> bool:
         return self.path(digest).is_file()

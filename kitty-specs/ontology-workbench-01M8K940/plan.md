@@ -303,9 +303,9 @@ sequenceDiagram
 
 ## 待确认的规划决策
 
-以下决策已登记在决策账本中（状态：推迟确认）。规划按括号内的默认值推进；用户确认或推翻后，只需改动对应条目及受影响的关注点。
+以下决策已登记在决策账本中。标「已确认」的已由用户拍板；其余为推迟确认，规划按括号内的默认值推进，用户确认或推翻后只需改动对应条目及受影响的关注点。
 
-- 首个价值闭环（默认：M0 最薄地基 + M1 数据驱动生成；对话在 M2）。[NEEDS CLARIFICATION: 首个价值闭环选哪条] <!-- decision_id: 01M8K9F7DFGV572F2H9DE5PVFE -->
+- 首个价值闭环（**已确认**，用户 2026-11-29：M0 最薄地基 + M1 数据驱动生成；对话与审批在 M2）。
 - A2UI 路线（默认：两段式——先由代码构建界面消息，再由服务端把模型的卡片计划编译为协议消息；不引入 agent SDK）。[NEEDS CLARIFICATION: A2UI 采用哪条路线] <!-- decision_id: 01M8K9F8AG4860SASPQ0FJV980 -->
 - 首个真实项目（默认：返利本体套件作为 M3 现成本体审计的验收项目，不作 M1 输入）。[NEEDS CLARIFICATION: 返利本体套件是否作为首个真实项目] <!-- decision_id: 01M8K9F99GBB6AGS7BXNKVP5FS -->
 - 默认模型（默认：沿用先例的 DeepSeek JSON 模式；仅影响 M2 的配置默认值）。[NEEDS CLARIFICATION: 默认大模型提供商与模型] <!-- decision_id: 01M8K9FA5WFJZBNM2E3HW1KXP1 -->

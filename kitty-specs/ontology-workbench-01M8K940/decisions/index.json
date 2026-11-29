@@ -3,7 +3,7 @@
     {
       "created_at": "2026-11-29T09:16:40.239531Z",
       "decision_id": "01M8K9F7DFGV572F2H9DE5PVFE",
-      "final_answer": null,
+      "final_answer": "M0 \u6700\u8584\u5730\u57fa + M1 \u6570\u636e\u9a71\u52a8\u751f\u6210\uff08\u5efa\u9879\u76ee \u2192 \u751f\u6210 \u2192 \u8d28\u91cf \u2192 \u5feb\u7167 \u2192 \u5bfc\u51fa\uff09\uff1b\u5bf9\u8bdd\u4e0e\u5ba1\u6279\u6392\u5728 M2\u3002\u7528\u6237 2026-11-29 \u786e\u8ba4\u3002",
       "input_key": "first_value_loop",
       "mission_id": "01M8K940HCBX2D15PH2TAFH8D8",
       "mission_slug": "ontology-workbench-01M8K940",
@@ -17,11 +17,11 @@
       "origin_flow": "plan",
       "other_answer": false,
       "question": "\u9996\u4e2a\u4ef7\u503c\u95ed\u73af\u9009\u54ea\u6761\uff1f\u9ed8\u8ba4\uff1a\u6700\u8584\u5730\u57fa(M0)+\u6570\u636e\u9a71\u52a8\u751f\u6210(M1)\uff0c\u5bf9\u8bdd(M2)\u5728\u540e",
-      "rationale": "\u7528\u6237\u8981\u6c42\u6309\u5b8c\u5907\u65b9\u6848\u89c4\u5212\u3001\u4e0d\u56e0\u73b0\u72b6\u53d7\u9650\uff1b\u6309\u9ed8\u8ba4\u300cM0 \u5730\u57fa + M1 \u6570\u636e\u9a71\u52a8\u751f\u6210\u300d\u63a8\u8fdb\u89c4\u5212\uff0c\u5f85\u7528\u6237\u786e\u8ba4",
-      "resolved_at": "2026-11-29T09:16:51.542084Z",
+      "rationale": null,
+      "resolved_at": "2026-11-29T11:35:06.912296Z",
       "resolved_by": null,
       "slot_key": "plan.scope.first_value_loop",
-      "status": "deferred",
+      "status": "resolved",
       "step_id": null,
       "summary_json": null
     },

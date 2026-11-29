@@ -305,6 +305,14 @@ explorer = [
   "python-multipart>=0.0.7",
   "defusedxml>=0.7.1"
 ]
+
+# Ontology modeling workbench (semantica-workbench). Web stack only, with the
+# same floors as `explorer` above; everything else it needs is already in core.
+workbench = [
+  "fastapi>=0.109.2",
+  "starlette>=0.53.0",
+  "uvicorn>=0.22.0"
+]
 explorer-lite = [
   # 1.66.1 is the first streamlit that accepts Pillow 13 (earlier releases cap
   # pillow<13), so it is the floor that matches the core pillow>=13.0.0.
@@ -345,6 +353,9 @@ semantica-server = "semantica.server:main"
 semantica-worker = "semantica.worker:main"
 semantica-explorer = "semantica.explorer:main"
 semantica-mcp = "semantica.mcp_server:main"
+# Ontology modeling workbench (new sub-package semantica/workbench + sibling workbench/
+# frontend). Needs the optional `workbench` extra; runs API-only without it.
+semantica-workbench = "semantica.workbench.cli:main"
 
 # ---------------- TOOLING ----------------
 [tool.setuptools.packages.find]
@@ -355,6 +366,7 @@ include = ["semantica*", "integrations*", "semantica_mcp*"]
 # Explicit patterns are more reliable than **/* across setuptools versions.
 # static/* covers index.html / favicon; static/assets/* covers all JS/CSS chunks.
 "semantica" = ["static/*", "static/assets/*", "ontology/vocabulary/*.ttl"]
+"semantica.workbench" = ["static/*", "static/assets/*", "a2ui/*.json", "a2ui/cards/*.json", "policy/*.yaml", "policy/stage_maps/*.yaml", "db/migrations/*.sql"]
 
 [tool.uv]
 # databricks-sql-connector (latest 4.6.0) still caps oauthlib<4.0.0, but the

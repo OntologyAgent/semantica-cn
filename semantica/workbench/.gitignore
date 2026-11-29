@@ -1,0 +1,5 @@
+# Ignore build outputs of the sibling workbench/ frontend.
+# The frontend builds into this package (semantica/workbench/static/) so the
+# pages ship inside the wheel; the build itself is never committed. Upstream's
+# root .gitignore is left untouched (open/closed principle, spec C-001).
+static/

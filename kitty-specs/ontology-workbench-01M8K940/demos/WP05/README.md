@@ -18,7 +18,7 @@
 
 ## 证据文件
 
-- `demos/WP05/dev-1440.png`、`demos/WP05/dev-390.png`：第 1–3 行页面的截图（演示后用 `python3 scripts/shoot.py /dev --widths 1440,390` 生成；页面上没有密钥，哈希是目录指纹）
+- 第 1–3 行页面的截图（演示后用 `python3 scripts/shoot.py /dev --widths 1440,390` 生成，输出在 `workbench/screenshots/`）：**不入库，也不作为本记录的证据**。按用户 2026-11-30 的要求，演示截图不提交到仓库；先前复制进本目录的 `dev-1440.png`、`dev-390.png` 两张已在首次推送前删除。这三行以用户当场在浏览器里的确认为准。
 - 第 6/7 行的终端输出见上表；第 5 行的错误由第 7 行同一条测试（"a catalog entry without an implementation is an error naming it"）在删除状态下变红佐证
 
 ## 本包不演示的内容

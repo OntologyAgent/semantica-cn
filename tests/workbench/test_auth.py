@@ -505,3 +505,26 @@ def test_an_unreadable_identities_file_is_a_value_error(settings: Path) -> None:
     directory.mkdir(parents=True)  # a directory where the file should be
     with pytest.raises(ValueError, match="cannot be read"):
         auth.extra_identities(directory)
+
+
+def test_an_interrupted_policy_copy_leaves_no_policy_and_the_next_start_repairs(
+    settings, monkeypatch
+) -> None:
+    """Round-2 R2-2: the first-start copy is staging-write + os.replace. A
+    crash between the two must leave no policy file (a truncated one would
+    make every later start fail); the next start copies again. Discriminates
+    against a plain copyfile: patching os.replace does not touch that path, so
+    a non-atomic implementation lets bootstrap succeed and this test fail."""
+    import os as os_module
+
+    def interrupted(src, dst, *args, **kwargs):
+        raise RuntimeError("interrupted mid-copy")
+
+    monkeypatch.setattr(os_module, "replace", interrupted)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        bootstrap(settings, out=_Recorder([]))
+    monkeypatch.undo()
+    assert not (settings.root / auth.POLICY_RELPATH).exists(), "no truncated policy"
+    bootstrap(settings, out=_Recorder([]))  # the next start repairs
+    assert (settings.root / auth.POLICY_RELPATH).exists()
+    assert auth.policy_watcher(settings).loaded is not None

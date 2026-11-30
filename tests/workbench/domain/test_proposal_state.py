@@ -79,6 +79,8 @@ def _proposal(**overrides) -> Proposal:
         AUTHOR,
         T0,
         T0,
+        diff_id="01DIFF00000000000000000000000",
+        quality_report_id="01QREPORT00000000000000000000",
         base_snapshot_id=RELEASE,
     )
     return replace(base, **overrides)

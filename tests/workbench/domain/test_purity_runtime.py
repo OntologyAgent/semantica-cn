@@ -66,6 +66,21 @@ def test_a_directory_event_from_a_domain_frame_is_recorded(tmp_path) -> None:
     assert [event for event, _ in purity.records_since(start)] == ["os.mkdir"]
 
 
+def test_a_directory_listing_from_a_domain_frame_is_recorded(tmp_path) -> None:
+    """R2-1: iterdir/glob raise ``os.scandir``; exists/stat raise nothing (the
+    static call scan is their layer) — this probe pins the ones that do."""
+    (tmp_path / "seen.txt").write_text("x", encoding="utf-8")
+    lister = _run(
+        "import pathlib\n"
+        "\n"
+        "def f(p):\n"
+        "    return [q.name for q in pathlib.Path(p).iterdir()]\n"
+    )
+    start = purity.record_count()
+    assert lister(str(tmp_path)) == ["seen.txt"]
+    assert [event for event, _ in purity.records_since(start)] == ["os.scandir"]
+
+
 def test_the_same_calls_from_a_test_frame_are_not_recorded(tmp_path) -> None:
     """pytest's own file traffic and the tests' fixtures are not domain code."""
     start = purity.record_count()

@@ -65,12 +65,31 @@ IO_CALLS = frozenset(
         "connect",
         "copyfile",
         "copytree",
+        "cwd",
         "cursor",
         "executemany",
         "execute",
+        "exists",
         "fdopen",
+        "getatime",
+        "getctime",
+        "getmtime",
+        "getsize",
+        "glob",
+        "home",
         "import_module",
+        "is_block_device",
+        "is_char_device",
+        "is_dir",
+        "is_fifo",
+        "is_file",
+        "is_mount",
+        "is_socket",
+        "is_symlink",
+        "iterdir",
+        "listdir",
         "load_module",
+        "lstat",
         "mkdir",
         "mkstemp",
         "open",
@@ -79,10 +98,15 @@ IO_CALLS = frozenset(
         "read_bytes",
         "read_text",
         "rename",
+        "rglob",
         "rmdir",
+        "samefile",
+        "scandir",
+        "stat",
         "system",
         "touch",
         "unlink",
+        "walk",
         "write",
         "write_bytes",
         "write_text",
@@ -255,6 +279,44 @@ def test_the_call_scan_sees_the_atomic_write_idiom_and_every_file_helper() -> No
         "items = {1}\nitems.remove(1)\n"
     )
     assert io_calls(clean) == [] and imported_modules(clean) == []
+
+
+def test_metadata_and_directory_probes_are_call_offences() -> None:
+    """The reviewer's R2-1 probe: existence checks, stat, directory listings —
+    they raise no runtime audit event in CPython 3.13 (only scandir/listdir
+    do), so the static call scan is their only layer. The reviewer probe must
+    be refused name by name; a plain `policy.resolve(...)` is not I/O and
+    stays allowed."""
+    probe = (
+        "import pathlib, os\n"
+        "def _probe_meta(p):\n"
+        "    q = pathlib.Path(p)\n"
+        "    q.exists(); q.stat(); q.is_dir(); q.is_file(); q.is_symlink()\n"
+        "    list(q.iterdir()); list(q.glob('*')); list(q.rglob('*'))\n"
+        "    os.listdir(p); os.scandir(p); os.lstat(p); os.getsize(p); os.walk(p)\n"
+        "    pathlib.Path.cwd(); pathlib.Path.home()\n"
+    )
+    found = set(io_calls(probe))
+    assert {
+        "exists",
+        "stat",
+        "is_dir",
+        "is_file",
+        "is_symlink",
+        "iterdir",
+        "glob",
+        "rglob",
+        "listdir",
+        "scandir",
+        "lstat",
+        "getsize",
+        "walk",
+        "cwd",
+        "home",
+    } <= found, found
+    # and the domain source itself is clean of them (guards against drift)
+    for path in _domain_files():
+        assert io_calls(path.read_text(encoding="utf-8")) == [], path.name
 
 
 def test_importing_the_whole_package_loads_nothing_outside_the_allowlist() -> None:

@@ -225,13 +225,15 @@ class Proposal:
     author_id: str
     created_at: datetime
     updated_at: datetime
+    # NOT NULL in the schema and FOREIGN KEYs: the service layer (WP15) writes a
+    # real diffs row (a void row for an action proposal) and a real
+    # quality_reports row and passes their ids; "" is not a key and is rejected
+    # by `PRAGMA foreign_keys=ON`. Required, no default, so no caller forgets.
+    diff_id: str
+    quality_report_id: str
     run_id: str | None = None
     step_seq: int | None = None
     base_snapshot_id: str | None = None
-    diff_id: str = ""  # NOT NULL in the schema; an action proposal names an empty diff
-    quality_report_id: str = (
-        ""  # NOT NULL in the schema; an action proposal names a void report
-    )
     submitted_at: datetime | None = None
     deadline_at: datetime | None = None
     final_minutes_at: datetime | None = None

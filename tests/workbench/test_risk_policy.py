@@ -123,6 +123,8 @@ def test_under_the_presets_every_approval_requiring_action_is_approvable() -> No
             author_id=modeler.id,
             created_at=datetime(2026, 11, 30, tzinfo=timezone.utc),
             updated_at=datetime(2026, 11, 30, tzinfo=timezone.utc),
+            diff_id="01DIFF00000000000000000000000",
+            quality_report_id="01QREPORT00000000000000000000",
         )
         assert proposal.required_role is role
         eligible = eligible_approvers(proposal, presets)

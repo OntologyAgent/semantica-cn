@@ -213,6 +213,8 @@ def _proposal(role: Role = Role.publisher, approvals: int = 1) -> Proposal:
         MODELER.id,
         T0,
         T0,
+        diff_id="01DIFF00000000000000000000000",
+        quality_report_id="01QREPORT00000000000000000000",
     )
 
 
@@ -297,3 +299,34 @@ def test_action_policy_shape() -> None:
         policy.delegable,
         policy.timeout_minutes,
     ) == (RiskLevel.L2, Role.publisher, 1, False, 15)
+
+
+def test_diff_and_quality_report_are_required_constructor_arguments() -> None:
+    """data-model Entity 8: NOT NULL with FOREIGN KEYs — the service layer
+    writes real rows and passes their ids; a default (let alone "") would let
+    a caller construct a proposal the schema cannot persist."""
+    import inspect
+
+    parameters = inspect.signature(Proposal).parameters
+    assert parameters["diff_id"].default is inspect.Parameter.empty
+    assert parameters["quality_report_id"].default is inspect.Parameter.empty
+    with pytest.raises(TypeError):
+        Proposal(
+            "01PROPOSAL0000000000000000",
+            "01PROJECT00000000000000000",
+            "t",
+            ProposalKind.change_set,
+            None,
+            1,
+            Role.publisher,
+            "w",
+            {},
+            {},
+            "01TARGET00000000000000000",
+            RiskLevel.L2,
+            1,
+            ProposalState.draft,
+            MODELER.id,
+            T0,
+            T0,
+        )  # type: ignore[call-arg]

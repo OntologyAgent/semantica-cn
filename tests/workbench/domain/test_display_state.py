@@ -81,6 +81,8 @@ def _proposal(**overrides) -> Proposal:
         AUTHOR,
         T0,
         T0,
+        diff_id="01DIFF00000000000000000000000",
+        quality_report_id="01QREPORT00000000000000000000",
         base_snapshot_id=RELEASE_SNAP,
         submitted_at=T0,
         deadline_at=DEADLINE,
@@ -334,3 +336,15 @@ def test_step_states_are_stored_except_awaiting_approval() -> None:
         )
         == "not_started"
     )
+
+
+def test_decisions_is_a_required_parameter_of_card_state() -> None:
+    """Round-1 N20: a caller omitting ``decisions`` showed the approver
+    handled_by_others for their own approved proposal — the parameter must
+    have no default, or that caller becomes possible again."""
+    import inspect
+
+    parameter = inspect.signature(card_state).parameters["decisions"]
+    assert parameter.default is inspect.Parameter.empty
+    with pytest.raises(TypeError):
+        card_state(_proposal(), CURRENT, DEADLINE, VIEWER)  # type: ignore[call-arg]

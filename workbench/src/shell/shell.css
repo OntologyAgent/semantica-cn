@@ -1,0 +1,718 @@
+/* Shell layout, controls with their seven states, state primitives.
+ * Colours come from tokens only; no inline styles anywhere (CSP: style-src 'self'). */
+
+/* ---------- controls: default / hover / focus / active / disabled / loading / error */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--control-height);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color var(--motion-confirm), border-color var(--motion-confirm);
+}
+
+.btn:hover {
+  background: var(--raised);
+  border-color: var(--control);
+}
+
+.btn:focus-visible {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: 2px;
+}
+
+.btn:active {
+  background: var(--active);
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  color: var(--muted);
+  background: var(--raised);
+  border-color: var(--border);
+  cursor: not-allowed;
+}
+
+.btn--primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-color: var(--primary);
+}
+
+.btn--primary:hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
+.btn--primary:active {
+  background: var(--primary);
+}
+
+.btn--primary:disabled {
+  color: var(--primary-ink);
+  background: var(--muted);
+  border-color: var(--muted);
+}
+
+.btn--secondary {
+  background: var(--surface);
+}
+
+.btn--text {
+  min-height: auto;
+  padding: 2px 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+}
+
+.btn--text:hover {
+  background: var(--active);
+  border-color: transparent;
+}
+
+.btn--icon {
+  width: var(--nav-row-height);
+  min-height: var(--nav-row-height);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn--icon:hover {
+  background: var(--active);
+  border-color: transparent;
+}
+
+.btn--loading {
+  color: var(--muted);
+  cursor: progress;
+}
+
+.btn--error {
+  border-color: var(--negative);
+}
+
+.input {
+  min-height: var(--control-height);
+  padding: 6px 10px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.input:hover {
+  border-color: var(--text);
+}
+
+.input:focus-visible {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: 1px;
+}
+
+.input:active {
+  background: var(--surface);
+}
+
+.input:disabled {
+  color: var(--muted);
+  background: var(--raised);
+  cursor: not-allowed;
+}
+
+.input--error {
+  border-color: var(--negative);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  min-height: 20px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pill--positive {
+  background: var(--pill-positive-bg);
+  color: var(--pill-positive-ink);
+}
+
+.pill--neutral {
+  background: var(--active);
+  color: var(--text);
+}
+
+/* ---------- key gate */
+.keygate {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--pad);
+}
+
+.keygate__form {
+  width: 100%;
+  max-width: 400px;
+  display: grid;
+  gap: 12px;
+  padding: var(--card-pad);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.keygate__icon {
+  color: var(--muted);
+}
+
+.keygate__title {
+  font-size: var(--fs-title);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.keygate__hint,
+.keygate__error-help {
+  color: var(--muted);
+}
+
+.keygate__label {
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.keygate__input {
+  width: 100%;
+}
+
+.keygate__error:empty {
+  display: none;
+}
+
+.keygate__error-title {
+  color: var(--negative);
+  font-weight: 500;
+}
+
+.keygate__submit {
+  justify-self: start;
+  min-width: 96px;
+}
+
+/* ---------- shell */
+.shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+
+.shell__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  height: 48px;
+  padding: 0 var(--pad);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.shell__brand {
+  min-width: 0;
+  font-size: var(--fs-small);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shell__body {
+  display: grid;
+  /* navigation, content, side panel — three tracks, one per child; the content
+     track may shrink below its content, so wide tables never push the side
+     panel off the page */
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-height: 0;
+}
+
+.content {
+  min-width: 0; /* keeps wide tables from forcing the page to scroll sideways */
+  padding: var(--pad);
+}
+
+.side {
+  width: 280px;
+  padding: var(--pad);
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+}
+
+/* ---------- the navigation bar: one bar, two states ---------- */
+/* Expanded (default on a wide screen): every row is "icon + name". */
+.sidebar {
+  width: var(--sidebar-width);
+  padding: 8px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: width var(--motion-enter);
+}
+
+/* Folded (retreat step 1, and by default under 980px): icons only, as wide as
+   the old icon rail; each row keeps its accessible name (aria-label + title). */
+.sidebar--folded {
+  width: var(--rail-width);
+  padding-inline: 0;
+  align-items: center;
+}
+
+.sidebar--folded .sidebar__label,
+.sidebar--folded .sidebar__badge {
+  display: none;
+}
+
+.sidebar--folded .sidebar__toggle {
+  align-self: center;
+}
+
+.sidebar--folded .sidebar__item {
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
+
+/* Unfolded on a narrow screen: a panel over the content, next to the folded bar. */
+.sidebar--drawer {
+  position: fixed;
+  top: 48px;
+  bottom: 0;
+  left: var(--rail-width);
+  z-index: 20;
+  box-shadow: var(--shadow-float);
+}
+
+.sidebar__toggle {
+  align-self: flex-start;
+}
+
+.sidebar__heading {
+  padding: 0 10px;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+
+.sidebar__list {
+  display: grid;
+  gap: 2px;
+}
+
+.sidebar__item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--nav-row-height);
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sidebar__item:hover {
+  background: var(--raised);
+}
+
+.sidebar__item--selected,
+.sidebar__item--selected:hover {
+  background: var(--active);
+  font-weight: 500;
+}
+
+.sidebar__icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.sidebar__item--selected .sidebar__icon {
+  color: var(--text);
+}
+
+.sidebar__label {
+  flex: 1 1 auto;
+}
+
+.sidebar__badge {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ---------- identity area, language */
+.identity {
+  display: grid;
+  gap: 8px;
+}
+
+.identity__title,
+.overview__heading {
+  font-size: var(--fs-section);
+  font-weight: 600;
+}
+
+.identity__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.identity__facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.identity__facts dt,
+.facts dt {
+  color: var(--muted);
+}
+
+.identity__facts dd,
+.facts dd {
+  margin: 0;
+}
+
+.identity__switch {
+  display: grid;
+  gap: 2px;
+}
+
+.identity__none {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.identity__change {
+  justify-self: start;
+}
+
+.lang {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.lang__item {
+  white-space: nowrap;
+}
+
+.lang__icon {
+  color: var(--muted);
+  display: inline-flex;
+}
+
+.lang__list {
+  display: flex;
+  gap: 2px;
+}
+
+.lang__item--active {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px; /* the current language is marked by more than colour */
+}
+
+/* ---------- page frame */
+.page {
+  display: grid;
+  gap: var(--gap);
+  max-width: 1250px;
+}
+
+.page__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gap);
+  flex-wrap: wrap;
+}
+
+.page__title {
+  font-size: var(--fs-title);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.page__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+}
+
+.page__stamp {
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.page__intro {
+  color: var(--muted);
+  max-width: 60ch;
+}
+
+.overview__block {
+  display: grid;
+  gap: 12px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+}
+
+.facts dd {
+  min-width: 0;
+}
+
+.facts .pill {
+  white-space: normal; /* a status in a narrow column wraps instead of widening the page */
+}
+
+.facts__status {
+  font-weight: 500;
+}
+
+.table {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+.table th[scope='row'] {
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+
+/* ---------- state primitives */
+.state {
+  display: grid;
+  gap: 8px;
+  padding: var(--card-pad);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  justify-items: start;
+}
+
+.state__title {
+  font-size: var(--fs-section);
+  font-weight: 600;
+}
+
+.state__help,
+.state__code {
+  color: var(--muted);
+}
+
+.state--error {
+  border-color: var(--negative);
+}
+
+.state__questions {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.state__questions dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.state__questions dt {
+  color: var(--muted);
+}
+
+.state__questions dd {
+  margin: 0;
+}
+
+.state__light {
+  display: block;
+  width: 100%;
+  height: 2px;
+  background: var(--border);
+  position: relative;
+  overflow: hidden;
+}
+
+.state__light::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: var(--accent);
+  animation: slide var(--motion-max) linear infinite alternate;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.state__skeleton {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+
+.state__bar {
+  display: block;
+  height: 14px;
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-chip);
+}
+
+.state__bar:nth-child(1) {
+  width: 100%;
+}
+
+.state__bar:nth-child(2) {
+  width: 88%;
+}
+
+.state__bar:nth-child(3) {
+  width: 76%;
+}
+
+.state__bar:nth-child(4) {
+  width: 64%;
+}
+
+.state__bar:nth-child(5) {
+  width: 52%;
+}
+
+.state--fatal {
+  margin: var(--pad);
+}
+
+/* ---------- footer */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 8px var(--pad);
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.footer__states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.footer__state-link {
+  color: var(--muted);
+}
+
+/* ---------- retreat order: fold navigation → fold the side panel → table to two-line list */
+@media (max-width: 1279.98px) {
+  .side {
+    width: 240px;
+  }
+}
+
+@media (max-width: 979.98px) {
+  .shell__body {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  /* The bar is folded here whatever React thinks yet; the unfolded panel is
+     the exception (it is rendered as `.sidebar--drawer`). */
+  .sidebar:not(.sidebar--drawer) {
+    width: var(--rail-width);
+    padding-inline: 0;
+    align-items: center;
+  }
+
+  .sidebar:not(.sidebar--drawer) .sidebar__label,
+  .sidebar:not(.sidebar--drawer) .sidebar__badge {
+    display: none;
+  }
+
+  .sidebar:not(.sidebar--drawer) .sidebar__toggle,
+  .sidebar:not(.sidebar--drawer) .sidebar__item {
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+  }
+
+  .side {
+    grid-column: 1 / -1;
+    width: auto;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
+
+@media (max-width: 639.98px) {
+  .content,
+  .side {
+    padding: 16px;
+  }
+
+  /* a table becomes a two-line list: fields are kept, they only wrap */
+  .table,
+  .table tbody,
+  .table tr,
+  .table th,
+  .table td {
+    display: block;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .table tr {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .table th,
+  .table td {
+    height: auto;
+    padding: 2px 0;
+    border: 0;
+  }
+
+  .keygate {
+    padding: 16px;
+  }
+}

@@ -1,0 +1,204 @@
+{
+  "catalogId": "https://semantica.dev/a2ui/ontology-workbench/v1",
+  "protocolVersion": "1.0",
+  "components": [],
+  "functions": [
+    {
+      "name": "copyText",
+      "type": "object",
+      "description": "Copies text to the clipboard (requires user activation). Nothing is sent to the agent.",
+      "returnType": "void",
+      "requiresUserActivation": true,
+      "properties": {
+        "@call": {
+          "const": "copyText"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "The text to copy."
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    {
+      "name": "formatBytes",
+      "type": "object",
+      "description": "Formats a byte count for people (fixed decimals, locale separators). Nothing is sent to the agent.",
+      "returnType": "string",
+      "properties": {
+        "@call": {
+          "const": "formatBytes"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "bytes": {
+              "type": "number",
+              "description": "The byte count."
+            }
+          },
+          "required": [
+            "bytes"
+          ],
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    {
+      "name": "formatIri",
+      "type": "object",
+      "description": "Shortens an IRI for display (keeps the local name) so the full value can still be copied.",
+      "returnType": "string",
+      "properties": {
+        "@call": {
+          "const": "formatIri"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "iri": {
+              "type": "string",
+              "description": "The IRI to shorten."
+            },
+            "max": {
+              "type": "number",
+              "description": "Optional. The maximum length to show."
+            }
+          },
+          "required": [
+            "iri"
+          ],
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    {
+      "name": "formatTimestamp",
+      "type": "object",
+      "description": "Formats an ISO 8601 timestamp in the interface language. Nothing is sent to the agent.",
+      "returnType": "string",
+      "properties": {
+        "@call": {
+          "const": "formatTimestamp"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "iso": {
+              "type": "string",
+              "description": "The ISO 8601 timestamp."
+            }
+          },
+          "required": [
+            "iso"
+          ],
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    {
+      "name": "openEvidence",
+      "type": "object",
+      "description": "Local navigation: returns to the step that produced an artifact and opens its evidence panel (requires user activation). Never goes through the model.",
+      "returnType": "void",
+      "requiresUserActivation": true,
+      "properties": {
+        "@call": {
+          "const": "openEvidence"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "description": "The evidence reference: '<artifact hash>:<pointer path>'."
+            }
+          },
+          "required": [
+            "ref"
+          ],
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    },
+    {
+      "name": "truncateMiddle",
+      "type": "object",
+      "description": "Truncates a string in the middle, keeping head and tail.",
+      "returnType": "string",
+      "properties": {
+        "@call": {
+          "const": "truncateMiddle"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "description": "The text to truncate."
+            },
+            "max": {
+              "type": "number",
+              "description": "The maximum length to show."
+            }
+          },
+          "required": [
+            "text",
+            "max"
+          ],
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    }
+  ],
+  "messages": {
+    "a2ui.card.copy": {
+      "en": "Copy",
+      "zh": "复制"
+    },
+    "a2ui.card.openEvidence": {
+      "en": "Open evidence",
+      "zh": "查看凭据"
+    },
+    "a2ui.card.sampleData": {
+      "en": "Sample data",
+      "zh": "示例数据"
+    },
+    "a2ui.card.seeAll": {
+      "en": "See the full list in the admin page",
+      "zh": "完整列表回管理台"
+    }
+  }
+}

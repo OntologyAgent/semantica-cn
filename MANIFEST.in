@@ -1,2 +1,3 @@
 recursive-include semantica/static *
 recursive-include semantica/ontology/vocabulary *.ttl
+recursive-include semantica/workbench *.html *.js *.css *.json *.yaml *.yml *.sql *.svg *.png *.ico

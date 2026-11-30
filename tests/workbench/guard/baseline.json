@@ -1,0 +1,14 @@
+{
+  "baseline_commit": "5795ba505800a65343704a1c8daeb8a7125a7f03",
+  "allowlist": [
+    "pyproject.toml",
+    "uv.lock",
+    "MANIFEST.in",
+    "semantica/workbench/",
+    "workbench/",
+    "tests/workbench/",
+    "kitty-specs/ontology-workbench-01M8K940/",
+    ".kittify/memory/available_tooling.md",
+    ".kittify/config.yaml"
+  ]
+}

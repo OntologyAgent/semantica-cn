@@ -1,0 +1,114 @@
+/* The #dev page and the A2UI host. Tokens only (CSP: style-src 'self'). */
+.dev__block {
+  display: grid;
+  gap: 12px;
+}
+
+.dev__heading {
+  font-size: var(--fs-section);
+  font-weight: 600;
+}
+
+.dev__help {
+  color: var(--muted);
+  max-width: 70ch;
+}
+
+.dev__card {
+  /* the rendered Card has its own frame; the wrapper only bounds the width */
+  max-width: 520px;
+}
+
+.dev__empty {
+  color: var(--muted);
+  padding: var(--card-pad);
+  border: 1px dashed var(--control);
+  border-radius: var(--radius-card);
+  max-width: 520px;
+}
+
+.dev__markdown {
+  padding: var(--card-pad);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  max-width: 70ch;
+}
+
+.dev__markdown p {
+  margin: 0 0 8px;
+}
+
+.dev__zero {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dev__error-list {
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-body);
+}
+
+.dev__buttons {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* The A2UI host: the installed renderer's elements render in the light DOM
+   with their own styles (sheets adopted on the document by the package);
+   these rules only place the pieces and show the unknown placeholder. */
+.a2ui-host,
+.a2ui-surface {
+  display: grid;
+  gap: 12px;
+}
+
+.a2ui-unknown {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  background: var(--pill-negative-bg);
+  color: var(--pill-negative-ink);
+  border: 1px solid var(--negative);
+  border-radius: var(--radius-control);
+}
+
+.a2ui-unknown__title {
+  font-weight: 500;
+}
+
+.a2ui-unknown__detail {
+  font-size: var(--fs-small);
+}
+
+/* Links under the policy: text, plus a small copy button */
+.a2ui-link {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.a2ui-copy {
+  margin-left: 6px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: var(--fs-small);
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-chip);
+  cursor: pointer;
+}
+
+.a2ui-copy:focus-visible {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: 2px;
+}
+
+.a2ui-copy[data-a2ui-copied] {
+  background: var(--pill-positive-bg);
+  color: var(--pill-positive-ink);
+}

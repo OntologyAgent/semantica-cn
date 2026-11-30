@@ -1,0 +1,53 @@
+# Default risk policy of the ontology workbench.
+#
+# This file is the ONLY source of risk levels and approval counts. The model
+# never sees a vote on it and there is no interface that edits it: a person
+# edits the copy in the workspace (<workspace>/policy/risk_policy.yaml); the
+# server hashes that file, writes the hash into the audit log when it loads
+# the policy and again whenever the file changes on disk.
+#
+# Levels fix the approval count; an action only names its level, its role and
+# whether it may be delegated. Every action cites where it comes from.
+
+defaults:
+  approval_timeout_minutes: 15   # spec: "超时，默认 15 分钟"
+
+levels:
+  L0: {requires_approval: false, required_approvals: 0, plan_approval_first: false}
+  L1: {requires_approval: false, required_approvals: 0, plan_approval_first: false}
+  L2: {requires_approval: true,  required_approvals: 1, plan_approval_first: false}
+  L3: {requires_approval: true,  required_approvals: 2, plan_approval_first: true}
+
+# An action that affects at least this many objects at once is L3 (a batch).
+batch:
+  threshold: 20                  # 待校准
+
+# Gradual delegation (FR-115): offered after this many consecutive approvals
+# without a rejection, at most this many automatic executions per run.
+delegation:                      # 待校准
+  consecutive_approvals: 3
+  per_run_cap: 5
+
+actions:
+  # ---- L0: read-only -------------------------------------------------------
+  open_source:      {risk_level: L0, required_role: modeler, delegable: false, source: "FR-003 来源探测; FR-075 动作目录（打开来源）"}
+  run_quality:      {risk_level: L0, required_role: modeler, delegable: false, source: "GET /runs/{id}/plan 样例"}
+  open_snapshot:    {risk_level: L0, required_role: modeler, delegable: false, source: "FR-075 动作目录（打开产物）; GET /projects/{id}/snapshots L0"}
+  ask:              {risk_level: L0, required_role: modeler, delegable: false, source: "FR-070 线程追问"}
+
+  # ---- L1: reversible writes, run on their own -----------------------------
+  run_generation:   {risk_level: L1, required_role: modeler, delegable: false, source: "POST /projects/{id}/runs 的 L0/L1"}
+  ingest:           {risk_level: L1, required_role: modeler, delegable: false, source: "POST /projects/{id}/ingest L1"}
+  text_generation:  {risk_level: L1, required_role: modeler, delegable: false, source: "FR-023 文本驱动生成"}
+  edit_draft:       {risk_level: L1, required_role: modeler, delegable: false, source: "PATCH /projects/{id}/draft L1"}
+  create_change_set: {risk_level: L1, required_role: modeler, delegable: false, source: "POST /projects/{id}/proposals L1（modeler）"}
+
+  # ---- L2: irreversible or outward-facing, one approval --------------------
+  publish:          {risk_level: L2, required_role: publisher, delegable: false, source: "FR-055; data-model Entity 8"}
+  submit_change_set: {risk_level: L2, required_role: reviewer, delegable: false, source: "POST /proposals/{id}/submit L2（modeler，须为作者）; 批准者按 /approve 为评审者"}
+  export_delivery:  {risk_level: L2, required_role: publisher, delegable: true,  source: "FR-062 交付包"}
+  delete_class:     {risk_level: L2, required_role: reviewer, delegable: true,  source: "FR-050 提案状态机（单个动作：删除类）"}
+  adjudicate:       {risk_level: L2, required_role: reviewer,  delegable: false, source: "FR-024 双模型协同（分歧终裁）; data-model Entity 30"}
+
+  # ---- L3: batch (>= batch.threshold objects) or plan-level ----------------
+  batch:            {risk_level: L3, required_role: reviewer,  delegable: false, source: "FR-051 批量; 阈值见 batch.threshold"}

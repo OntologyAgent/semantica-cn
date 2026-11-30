@@ -21,10 +21,22 @@ export interface Registry {
 
 export const registry: Registry = registryJson;
 
+export type ContractErrorKey =
+  | 'a2ui.error.missingImplementation'
+  | 'a2ui.error.orphan'
+  | 'a2ui.error.registryDisagrees'
+  | 'a2ui.error.functionsDisagreement';
+
+/** A broken catalog contract: a key into the language resources plus its parameters, so the page can say it in either language. */
 export class A2uiContractError extends Error {
-  constructor(message: string) {
-    super(message);
+  readonly key: ContractErrorKey;
+  readonly params: Record<string, unknown>;
+
+  constructor(key: ContractErrorKey, params: Record<string, unknown> = {}) {
+    super(`${key} ${JSON.stringify(params)}`);
     this.name = 'A2uiContractError';
+    this.key = key;
+    this.params = params;
   }
 }
 
@@ -35,17 +47,17 @@ export function assertRegistryMatchesPackage(): void {
   const missing = installed.filter((name) => !listed.includes(name));
   const extra = listed.filter((name) => !installed.includes(name));
   if (missing.length || extra.length) {
-    throw new A2uiContractError(
-      `registry.json's basic list disagrees with the installed @a2ui/web_core: missing ${JSON.stringify(
-        missing,
-      )}, unknown ${JSON.stringify(extra)}`,
-    );
+    throw new A2uiContractError('a2ui.error.registryDisagrees', {
+      missing: missing.join(', '),
+      unknown: extra.join(', '),
+    });
   }
   const loaded = [...LOCAL_FUNCTION_NAMES].sort();
   if (JSON.stringify(loaded) !== JSON.stringify([...registry.functions].sort())) {
-    throw new A2uiContractError(
-      `registry.json lists functions ${JSON.stringify(registry.functions)}; the renderer loads ${JSON.stringify(loaded)}`,
-    );
+    throw new A2uiContractError('a2ui.error.functionsDisagreement', {
+      listed: registry.functions.join(', '),
+      loaded: loaded.join(', '),
+    });
   }
 }
 
@@ -62,7 +74,7 @@ export function assertCatalogImplemented(catalog: MergedCatalog, manifest: Regis
     ...catalog.functions.filter((entry) => !functions.has(entry.name)).map((entry) => entry.name),
   ];
   if (missing.length) {
-    throw new A2uiContractError(`目录组件缺少实现：${missing.join('、')}`);
+    throw new A2uiContractError('a2ui.error.missingImplementation', { names: missing.join('、') });
   }
 }
 
@@ -75,7 +87,7 @@ export function assertNoOrphans(catalog: MergedCatalog, manifest: Registry = reg
     ...manifest.functions.filter((name) => !declaredFunctions.has(name)).map((name) => name),
   ];
   if (orphans.length) {
-    throw new A2uiContractError(`实现没有对应的目录项：${orphans.join('、')}`);
+    throw new A2uiContractError('a2ui.error.orphan', { names: orphans.join('、') });
   }
 }
 

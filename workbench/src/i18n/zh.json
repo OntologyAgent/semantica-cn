@@ -112,7 +112,17 @@
     "a2ui": {
       "unknownComponent": "目录声明了组件「{{type}}」，渲染端没有它的实现。",
       "unknownRelaxed": "这个组件没有被渲染：渲染端没有它的实现。",
-      "copy": "复制"
+      "copy": "复制",
+      "error": {
+        "missingImplementation": "目录组件缺少实现：{{names}}",
+        "orphan": "实现没有对应的目录项：{{names}}",
+        "registryDisagrees": "registry.json 的基础组件清单与已安装的 @a2ui/web_core 不一致：缺 {{missing}}，多出 {{unknown}}",
+        "functionsDisagreement": "registry.json 列出的函数是 {{listed}}，渲染端实际加载的是 {{loaded}}",
+        "catalogIdMismatch": "目录标识不一致",
+        "versionMismatch": "协议版本不一致",
+        "hashShape": "服务端目录哈希格式不对",
+        "hashMismatch": "目录哈希不一致"
+      }
     },
     "dev": {
       "title": "调试入口",
@@ -144,7 +154,8 @@
       "toolsHelp": "只存在于调试入口：只改内存里的本地哈希副本，不改文件、不改服务器。",
       "simulate": "把本地哈希改掉一位再比对",
       "restore": "恢复",
-      "hashPrefix": "哈希前缀"
+      "hashPrefix": "哈希前缀",
+      "markdownSample": "原始 HTML：<script>alert(\"x\")</script> 与 <b>粗体？</b>\n\n图片：![示例图片](https://example.invalid/pixel.png)\n\n链接：[示例链接](https://example.invalid/spec) 与 [相对链接](/spec)"
     }
   }
 }

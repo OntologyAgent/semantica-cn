@@ -7,36 +7,28 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getJson } from '../api/client';
-import { builtInCatalog, hashPrefix, verifyCatalogHashes } from '../features/a2ui/catalog';
-import { A2uiHost } from '../features/a2ui/host';
+import { builtInCatalog, hashPrefix, verifyCatalogHashes, type CatalogMismatchKey } from '../features/a2ui/catalog';
+import { A2uiHost, PolicyHtml } from '../features/a2ui/host';
 import { createProcessor } from '../features/a2ui/processor';
-import { assertCatalogContract } from '../features/a2ui/registry';
+import { assertCatalogContract, type A2uiContractError } from '../features/a2ui/registry';
 import { createMarkdownPolicy } from '../features/a2ui/markdown';
 import { handwrittenCard } from 'virtual:a2ui-samples';
 import { PageFrame } from '../shell/PageFrame';
 import { Empty, ErrorState, Forbidden, Loading, Offline } from '../shell/states';
 import type { PageProps } from '../router';
 
-const SAMPLE_MARKDOWN = [
-  '原始 HTML：<script>alert("x")</script> 与 <b>粗体？</b>',
-  '',
-  '图片：![示例图片](https://example.invalid/pixel.png)',
-  '',
-  '链接：[示例链接](https://example.invalid/spec) 与 [相对链接](/spec)',
-].join('\n');
-
 type Remote = { catalogId: string; protocolVersion: string; sha256: string };
 type FetchState<T> = { kind: 'loading' } | { kind: 'ready'; value: T } | { kind: 'error'; status: number; code: string };
 
-type Verdict = { kind: 'same' } | { kind: 'mismatch'; local: string; remote: string; message: string };
+type Verdict = { kind: 'same' } | { kind: 'mismatch'; local: string; remote: string; reasonKey: CatalogMismatchKey };
 
 function compare(local: Remote, remote: Remote): Verdict {
   try {
     verifyCatalogHashes(local, remote);
     return { kind: 'same' };
   } catch (error) {
-    const mismatch = error as { local?: string; remote?: string; reason: string };
-    return { kind: 'mismatch', local: mismatch.local ?? local.sha256, remote: mismatch.remote ?? remote.sha256, message: mismatch.reason };
+    const mismatch = error as { local?: string; remote?: string; reasonKey: CatalogMismatchKey };
+    return { kind: 'mismatch', local: mismatch.local ?? local.sha256, remote: mismatch.remote ?? remote.sha256, reasonKey: mismatch.reasonKey };
   }
 }
 
@@ -65,7 +57,7 @@ export default function DevPage({ forcedState }: PageProps) {
       assertCatalogContract(builtInCatalog.catalog);
       return null;
     } catch (error) {
-      return error as Error;
+      return error as A2uiContractError;
     }
   }, []);
 
@@ -175,7 +167,7 @@ export default function DevPage({ forcedState }: PageProps) {
       return (
         <div className="state state--error" role="alert" data-m="refusal">
           <p className="state__title">{t('dev.contractFailed')}</p>
-          <p className="state__help">{contractError.message}</p>
+          <p className="state__help">{t(contractError.key, contractError.params)}</p>
         </div>
       );
     }
@@ -193,7 +185,7 @@ export default function DevPage({ forcedState }: PageProps) {
               {hashPrefix(verdict.remote)}…
             </dd>
             <dt>{t('dev.why')}</dt>
-            <dd>{verdict.message}</dd>
+            <dd>{t(verdict.reasonKey)}</dd>
           </dl>
         </div>
       );
@@ -229,7 +221,7 @@ export default function DevPage({ forcedState }: PageProps) {
           {t('dev.markdownSection')}
         </h2>
         <p className="dev__help">{t('dev.markdownHelp')}</p>
-        <div className="dev__markdown" data-m="markdown" dangerouslySetInnerHTML={{ __html: policy.render(SAMPLE_MARKDOWN) }} />
+        <PolicyHtml className="dev__markdown" data-m="markdown" html={policy.render(t('dev.markdownSample'))} policy={policy} />
       </section>
       <section className="dev__block" aria-labelledby="dev-errors">
         <h2 id="dev-errors" className="dev__heading">

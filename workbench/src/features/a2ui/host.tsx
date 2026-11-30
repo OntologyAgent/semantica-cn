@@ -6,6 +6,16 @@
 //   * show a component that is declared but not implemented as a readable
 //     `data-a2ui-unknown="<type>"` placeholder — the renderer renders nothing
 //     for it and says nothing (verified on @a2ui/react 0.16.1).
+//
+// Two facts about the installed renderer that later packages must know:
+//   * its Basic Catalog elements render in the light DOM (no shadow roots);
+//     their styles come from sheets the package adopts on `document`, and
+//     only Text/Row/Column/Button/TextField are tagged `a2ui-basic-*` (the
+//     rest are `a2ui-<name>`, e.g. `a2ui-card`, `a2ui-divider`);
+//   * the Markdown renderer is MODULE-GLOBAL: `A2uiSurface` sets it through
+//     `setMarkdownRenderer` and never restores it on unmount, so one page has
+//     exactly one policy — the last mounted host's. Rule: mount surfaces only
+//     through `A2uiHost`, and never two hosts with different policies.
 import { cloneElement, useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -14,7 +24,7 @@ import type { ComponentApi, SurfaceModel } from '@a2ui/web_core';
 import { basicCatalog } from '@a2ui/web_core/catalogs/basic/v1';
 import { A2uiSurface, MarkdownContext } from '@a2ui/react';
 
-import { copyText } from './clipboard';
+import { copyText, type Clipboard } from './clipboard';
 import { unknownTypeFrom, type A2uiError, type ErrorChannel } from './errors';
 import { createMarkdownPolicy } from './markdown';
 
@@ -136,6 +146,37 @@ interface SurfaceHostProps {
   policy: ReturnType<typeof createMarkdownPolicy>;
 }
 
+/**
+ * The delegated copy handling for every `[data-a2ui-copy]` button the Markdown
+ * policy renders — shared by the surface host and the dev page's sample, so
+ * neither can ship a button that does nothing. Marks the button
+ * `data-a2ui-copied` for 1.5 s after a successful copy.
+ */
+export async function copyFrom(target: EventTarget | null, clipboard: Clipboard): Promise<boolean> {
+  const button = (target as Element | null)?.closest<HTMLElement>('[data-a2ui-copy]');
+  if (!button) return false;
+  const done = await copyText(button.dataset.a2uiCopy ?? '', clipboard);
+  if (done) {
+    button.setAttribute('data-a2ui-copied', 'true');
+    window.setTimeout(() => button.removeAttribute('data-a2ui-copied'), 1500);
+  }
+  return done;
+}
+
+interface MarkdownPolicyLike {
+  copy: Clipboard;
+}
+
+/** Sanitized HTML from the Markdown policy, with its copy buttons wired. */
+export function PolicyHtml({
+  html,
+  policy,
+  ...rest
+}: { html: string; policy: MarkdownPolicyLike } & Omit<React.HTMLAttributes<HTMLDivElement>, 'dangerouslySetInnerHTML'>) {
+  const onCopy = useCallback((event: React.MouseEvent<HTMLDivElement>) => void copyFrom(event.target, policy.copy), [policy]);
+  return <div onClick={onCopy} dangerouslySetInnerHTML={{ __html: html }} {...rest} />;
+}
+
 function SurfaceHost({ surface, channel, policy }: SurfaceHostProps) {
   const { t } = useTranslation();
   const [, redraw] = useState(0);
@@ -143,14 +184,7 @@ function SurfaceHost({ surface, channel, policy }: SurfaceHostProps) {
   const unknowns = unknownComponents(surface, channel.list());
   // The renderer's contract is an HTML string in a promise; the policy is sync.
   const renderMarkdown = useCallback(async (markdown: string) => policy.render(markdown), [policy]);
-
-  const onCopy = async (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = (event.target as Element | null)?.closest<HTMLElement>('[data-a2ui-copy]');
-    if (!target) return;
-    await copyText(target.dataset.a2uiCopy ?? '', policy.copy);
-    target.setAttribute('data-a2ui-copied', 'true');
-    window.setTimeout(() => target.removeAttribute('data-a2ui-copied'), 1500);
-  };
+  const onCopy = useCallback((event: React.MouseEvent<HTMLDivElement>) => void copyFrom(event.target, policy.copy), [policy]);
 
   return (
     <div className="a2ui-surface" data-a2ui-surface={surface.id} onClick={onCopy}>

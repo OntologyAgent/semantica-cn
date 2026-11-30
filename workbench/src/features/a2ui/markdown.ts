@@ -15,7 +15,7 @@ import MarkdownIt from 'markdown-it';
 import type { Clipboard } from './clipboard';
 
 /** Hosts that may render as navigable links. Empty: no link is clickable until someone edits this. */
-export const LINK_HOST_ALLOWLIST: readonly string[] = [];
+export const LINK_HOST_ALLOWLIST: readonly string[] = Object.freeze([]);
 
 const ALLOWED_TAGS = ['p', 'br', 'strong', 'em', 's', 'code', 'pre', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'hr', 'span', 'button', 'a'];
 const ALLOWED_ATTR = ['class', 'href', 'rel', 'target', 'type', 'data-a2ui-copy', 'data-a2ui-href', 'data-a2ui-link'];

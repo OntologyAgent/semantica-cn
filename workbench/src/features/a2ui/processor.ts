@@ -69,7 +69,13 @@ export function createProcessor(options: ProcessorOptions): A2uiProcessor {
     options.onAction,
     {
       version: PROTOCOL_VERSION,
-      validationConfig: { targetVersion: PROTOCOL_VERSION, allowUnknownElements: false },
+      validationConfig: {
+        targetVersion: PROTOCOL_VERSION,
+        allowUnknownElements: false,
+        // The four v1.0 operations and nothing else: `surfaceUpdate`,
+        // `beginStreamingUpdate` and every older spelling are refused by name.
+        allowedMessages: ['createSurface', 'deleteSurface', 'updateComponents', 'updateDataModel'],
+      },
       outboundListener: options.transport ? (message) => void forward(message) : undefined,
       errorHandler: (error) => {
         errors.record('processor', error.error);

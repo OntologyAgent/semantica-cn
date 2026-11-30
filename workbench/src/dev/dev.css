@@ -58,8 +58,9 @@
   flex-wrap: wrap;
 }
 
-/* The A2UI host: the installed renderer's own styles live in its shadow roots;
-   these only place the pieces and show the unknown-component placeholder. */
+/* The A2UI host: the installed renderer's elements render in the light DOM
+   with their own styles (sheets adopted on the document by the package);
+   these rules only place the pieces and show the unknown placeholder. */
 .a2ui-host,
 .a2ui-surface {
   display: grid;

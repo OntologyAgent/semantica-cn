@@ -28,6 +28,7 @@ from semantica.workbench.a2ui.loader import default_root, load_catalog
 from semantica.workbench.db.hashing import canonical_json
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
+GOLDEN_DIR = Path(__file__).resolve().parent / "golden" / "base"
 FORBIDDEN = ("theme", "beginStreamingUpdate", "surfaceUpdate")
 
 
@@ -212,3 +213,113 @@ def test_builders_refuse_empty_or_relative_input() -> None:
     }
     with pytest.raises(ValueError):
         core.component("", "Text")
+
+
+# ------------------------------------------------- tricky document (review R2)
+def test_the_tricky_document_hashes_the_same_on_both_sides() -> None:
+    """The fixture exercises every place Python's and Node's canonical JSON
+    could disagree; the digest the Node mirror computes (tests/a2ui/hash.test.ts
+    on the same file) is pinned next to it."""
+    from semantica.workbench.a2ui.consistency import (
+        TRICKY_DOCUMENT,
+        tricky_document_sha256,
+    )
+
+    golden = json.loads(
+        (GOLDEN_DIR / "tricky-document.json").read_text(encoding="utf-8")
+    )
+    assert golden == TRICKY_DOCUMENT, "the shipped fixture is the exported one"
+    digest = tricky_document_sha256()
+    assert digest == (GOLDEN_DIR / "tricky-document.sha256").read_text().strip()
+    # Re-merging the file on disk (as a card) reproduces the digest.
+    assert catalog_sha256(merge_documents([("cards/tricky.json", golden)])) == digest
+    assert "👨‍👩‍👧‍👦" in json.dumps(
+        golden, ensure_ascii=False
+    ), "astral characters are in the fixture"
+    assert set(golden["components"]["Tricky"]["properties"]) >= {
+        "10",
+        "9",
+        "1",
+        "A",
+        "a",
+        "名前",
+        "名",
+    }
+
+
+def test_values_neither_side_can_reproduce_are_refused_with_a_location() -> None:
+    from semantica.workbench.a2ui.core import MAX_SAFE_INTEGER
+
+    def doc(value: object) -> dict:
+        return _card("Alpha", {"x": value})
+
+    for value in (1.0, 0.0, -0.0, 1e16, 1e-7, float("nan")):
+        with pytest.raises(CatalogError, match=r"non-integer number") as info:
+            merge_documents([("cards/x.json", doc(value))])
+        assert "cards/x.json.components.Alpha.x" in str(info.value)
+    with pytest.raises(CatalogError, match="beyond 2\\^53-1"):
+        merge_documents([("cards/x.json", doc(MAX_SAFE_INTEGER + 1))])
+    with pytest.raises(CatalogError, match="beyond 2\\^53-1"):
+        merge_documents([("cards/x.json", doc(-MAX_SAFE_INTEGER - 1))])
+    with pytest.raises(CatalogError, match="lone surrogate"):
+        merge_documents([("cards/x.json", doc("bad \ud800 here"))])
+    # Boundaries and astral characters are fine: Python keeps them as written.
+    merged = merge_documents(
+        [
+            (
+                "cards/x.json",
+                {
+                    "components": {
+                        "Alpha": {
+                            "type": "object",
+                            "properties": {
+                                "component": {"const": "Alpha"},
+                                "10": MAX_SAFE_INTEGER,
+                                "9": -MAX_SAFE_INTEGER,
+                                "1": True,
+                            },
+                        }
+                    },
+                    "messages": {"a2ui.x": {"en": "é 👨‍👩‍👧‍👦", "zh": "中"}},
+                },
+            )
+        ]
+    )
+    # The canonical bytes put integer-like keys in string order, as Python sorts them.
+    text = canonical_form(merged).decode("utf-8")
+    # digit keys sort as strings ("1" < "10" < "9"), before "component"
+    assert (
+        text.index('"1":true')
+        < text.index('"10":9007199254740991')
+        < text.index('"9":-9007199254740991')
+        < text.index('"component"')
+    )
+    assert catalog_sha256(merged) == hashlib.sha256(canonical_form(merged)).hexdigest()
+
+
+def test_a_float_inside_a_card_file_is_refused_at_load_time(tmp_path: Path) -> None:
+    (tmp_path / "a2ui" / "cards").mkdir(parents=True)
+    (tmp_path / "a2ui" / "catalog.json").write_bytes(
+        (default_root() / "a2ui" / "catalog.json").read_bytes()
+    )
+    (tmp_path / "a2ui" / "cards" / "one.json").write_text(
+        json.dumps(
+            {
+                "components": {
+                    "OneCard": {
+                        "type": "object",
+                        "properties": {
+                            "component": {"const": "OneCard"},
+                            "minimum": 1.0,
+                        },
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(
+        CatalogError,
+        match=r"cards/one\.json\.components\.OneCard\.properties\.minimum: non-integer",
+    ):
+        load_catalog(tmp_path)

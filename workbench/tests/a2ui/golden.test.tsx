@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { MessageProcessor } from '@a2ui/web_core';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { act } from 'react';
 
 import '../setup/i18n';
@@ -179,9 +179,12 @@ test('a2ui mutation: removing one Basic Catalog implementation from the list tur
 });
 
 test('a2ui mutation: the processor list comes from the registry, so deleting a registry line is the same mutation', async () => {
-  // The app builds the processor from registry.basic; a registry line that the
-  // installed package does not have, or a package component the registry lacks,
-  // is refused outright (registry.test.ts), and a missing one breaks the card.
+  // The processor can be built from a narrowed list (what a registry line
+  // deleted by hand means for the card); a registry line that the installed
+  // package does not have, or a package component the registry lacks, is
+  // refused outright (registry.test.ts). The dev page itself loads all 18
+  // Basic Catalog components — `registry.basic` is the manifest that
+  // `assertRegistryMatchesPackage` checks against the package.
   const missing = registry.basic.filter((name) => name !== 'Card');
   const { made } = makeProcessor(missing);
   const result = feedIn(made, CARD.messages);
@@ -220,11 +223,81 @@ test('a2ui host: withComponentAnnotation marks the root element, or wraps text',
 
 test('a2ui: no forbidden spellings anywhere in the feature or the samples', () => {
   const files = ['processor.ts', 'host.tsx', 'registry.ts', 'errors.ts', 'functions.ts', 'markdown.ts', 'outbound.ts', 'catalog.ts'];
+  const withoutComments = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   for (const file of files) {
-    const source = readFileSync(path.join(process.cwd(), 'src/features/a2ui', file), 'utf8');
+    const source = withoutComments(readFileSync(path.join(process.cwd(), 'src/features/a2ui', file), 'utf8'));
+    // As code: a comment may name the refused spellings, a message may not use them.
     assert.equal(/beginStreamingUpdate|surfaceUpdate/.test(source), false, file);
   }
   const samples = readFileSync(path.join(GOLDEN, 'catalog.json'), 'utf8') + ['handwritten-card.json', 'reconnect.json', 'duplicate-create.json', 'missing-impl.json'].map((n) => readFileSync(path.join(GOLDEN, n), 'utf8')).join('');
   assert.equal(/beginStreamingUpdate|surfaceUpdate|"theme"/.test(samples), false);
   assert.equal(/"@path"/.test(samples), true);
+});
+
+test('a2ui host (review R3): a link inside a rendered Text gets a copy button that copies and marks itself', async () => {
+  const copied: string[] = [];
+  const { made } = makeProcessor();
+  feedIn(made, [
+    { version: '1.0', createSurface: { surfaceId: 'link', catalogId: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json' } },
+    { version: '1.0', updateComponents: { surfaceId: 'link', components: [{ id: 'root', component: 'Text', text: 'see [the spec](https://example.test/spec)' }] } },
+  ]);
+  assert.deepEqual(made.errors.list(), []);
+  const view = render(<A2uiHost processor={made.processor} channel={made.errors} copyLabel="复制" copy={async (text) => void copied.push(text)} />);
+  await settle();
+  const button = view.container.querySelector<HTMLButtonElement>('button[data-a2ui-copy]');
+  assert.ok(button, 'the policy rendered a copy button inside the Text');
+  assert.equal(button.closest('[data-a2ui-component="Text"]') !== null, true, 'inside the annotated Text element');
+  fireEvent.click(button);
+  await settle();
+  assert.deepEqual(copied, ['https://example.test/spec']);
+  assert.equal(button.getAttribute('data-a2ui-copied'), 'true');
+  await disposeIn(made);
+});
+
+test('a2ui host (review S5): unknownTypeFrom reads the installed package\'s message and nothing else', async () => {
+  const { unknownTypeFrom } = await import('../../src/features/a2ui/errors');
+  const error = (message: string) => ({ source: 'processor' as const, code: 'VALIDATION_FAILED', message });
+  assert.equal(unknownTypeFrom(error("Unknown component type 'MissingImplCard' not found in catalog 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json'.")), 'MissingImplCard');
+  assert.equal(unknownTypeFrom(error("Unknown component type '日本語' not found in catalog 'x'.")), '日本語');
+  assert.equal(unknownTypeFrom(error("Unknown component type 'lower' not found in catalog 'x'.")), 'lower');
+  // A type the package refuses before lookup gets a different message: nothing to show as unknown.
+  assert.equal(unknownTypeFrom(error("Component type 'Foo'Bar' must be a valid UAX #31 identifier")), null);
+  assert.equal(unknownTypeFrom(error("Component type 'With Space' must be a valid UAX #31 identifier")), null);
+  assert.equal(unknownTypeFrom(error("Surface d already exists.")), null);
+  assert.equal(unknownTypeFrom(error('')), null);
+});
+
+test('a2ui (review S4): options.version is observable without reading private fields', () => {
+  // The installed processor stamps every error envelope with its default
+  // version when the message carries none: '1.0' through the factory, 'v0.9'
+  // from the package default. A behavioural assertion for `options.version`.
+  const { made } = makeProcessor();
+  const envelopes = made.processor.processMessagesWithErrors([{ updateDataModel: { surfaceId: 'nowhere', path: '/', value: 1 } }]);
+  assert.equal(envelopes.length, 1);
+  assert.equal(envelopes[0].version, '1.0');
+  const bare = new MessageProcessor([annotatedBasicCatalog()], undefined, { validationConfig: { targetVersion: '1.0' } });
+  const control = bare.processMessagesWithErrors([{ updateDataModel: { surfaceId: 'nowhere', path: '/', value: 1 } }]);
+  assert.equal(control[0].version, 'v0.9', 'the package default this package must not fall back to');
+  bare.dispose();
+  made.dispose();
+});
+
+test('a2ui (review O5): only the four v1.0 operations are permitted, by name', () => {
+  const { made } = makeProcessor();
+  const sid = 'ops-' + Math.random().toString(36).slice(2, 8);
+  const base = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
+  const refused = made.processor.processMessagesWithErrors([
+    { version: '1.0', beginStreamingUpdate: { surfaceId: sid } },
+    { version: '1.0', surfaceUpdate: { surfaceId: sid, components: [] } },
+  ]);
+  assert.equal(refused.length, 2);
+  for (const envelope of refused) assert.equal(envelope.error.code, 'VALIDATION_FAILED');
+  assert.equal(made.processor.getSurface(sid), undefined);
+  const allowed = made.processor.processMessagesWithErrors([
+    { version: '1.0', createSurface: { surfaceId: sid, catalogId: base } },
+    { version: '1.0', updateDataModel: { surfaceId: sid, path: '/', value: { a: 1 } } },
+    { version: '1.0', deleteSurface: { surfaceId: sid } },
+  ]);
+  assert.deepEqual(allowed, []);
+  made.dispose();
 });

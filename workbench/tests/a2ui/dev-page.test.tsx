@@ -132,3 +132,34 @@ test('a2ui dev page: the catalog endpoint is reached with the key, as WP04\'s cl
   assert.ok(call);
   assert.equal(call.headers['x-api-key'], 'wbk_dev_page_key');
 });
+
+test('a2ui dev page (review R3): the Markdown sample\'s copy buttons copy and mark themselves', async () => {
+  const copied: string[] = [];
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (text: string) => void copied.push(text) },
+  });
+  stubCatalog({ status: 200, body: REMOTE });
+  const view = await mount();
+  const buttons = [...view.container.querySelectorAll<HTMLButtonElement>('[data-m="markdown"] button[data-a2ui-copy]')];
+  assert.equal(buttons.length, 2);
+  fireEvent.click(buttons[0]);
+  await settle();
+  assert.deepEqual(copied, ['https://example.invalid/spec']);
+  assert.equal(buttons[0].getAttribute('data-a2ui-copied'), 'true');
+  assert.equal(buttons[1].getAttribute('data-a2ui-copied'), null);
+});
+
+test('a2ui dev page (review R3): a failed copy does not mark the button', async () => {
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async () => Promise.reject(new Error('denied')) },
+  });
+  stubCatalog({ status: 200, body: REMOTE });
+  const view = await mount();
+  const button = view.container.querySelector<HTMLButtonElement>('[data-m="markdown"] button[data-a2ui-copy]');
+  assert.ok(button);
+  fireEvent.click(button);
+  await settle();
+  assert.equal(button.getAttribute('data-a2ui-copied'), null);
+});

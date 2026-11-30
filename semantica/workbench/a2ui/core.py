@@ -51,10 +51,46 @@ _DOCUMENT_KEYS = frozenset(
 _MERGED_KEYS = ("components", "functions", "messages")
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
 _MESSAGE_ID = re.compile(r"^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)+$")
+#: Integers beyond this lose precision in the frontend's JSON.parse.
+MAX_SAFE_INTEGER = 2**53 - 1
 
 
 class CatalogError(ValueError):
     """The catalog files do not form a valid catalog; the message names the spot."""
+
+
+def _check_json_value(where: str, value: Any) -> None:
+    """Refuse values whose canonical JSON the frontend could not reproduce.
+
+    The catalog hash is computed on both sides (Python here, the Node build
+    mirror in ``workbench/scripts/support/a2ui-catalog.mjs``); these values
+    serialize differently there: non-integer numbers (``1.0``, ``1e16``),
+    integers beyond 2^53-1 (``JSON.parse`` loses precision) and strings with
+    a lone surrogate. Refusing them keeps the two hashes equal by construction.
+    """
+    if value is None or isinstance(value, bool):
+        return
+    if isinstance(value, int):
+        if abs(value) > MAX_SAFE_INTEGER:
+            raise CatalogError(f"{where}: integer {value} is beyond 2^53-1")
+        return
+    if isinstance(value, float):
+        raise CatalogError(
+            f"{where}: non-integer number {value!r} cannot be hashed on both sides"
+        )
+    if isinstance(value, str):
+        if any("\ud800" <= ch <= "\udfff" for ch in value):
+            raise CatalogError(f"{where}: lone surrogate in string")
+        return
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            _check_json_value(f"{where}[{index}]", item)
+        return
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _check_json_value(f"{where}.{key}", item)
+        return
+    raise CatalogError(f"{where}: unsupported value of type {type(value).__name__}")
 
 
 # ------------------------------------------------------------------ merge rule
@@ -116,6 +152,7 @@ def merge_documents(documents: Iterable[tuple[str, dict]]) -> dict:
                 raise CatalogError(
                     f"{where}: {key} is {doc[key]!r}, the catalog says {merged[key]!r}"
                 )
+        _check_json_value(where, doc)
         for key in _MERGED_KEYS:
             section = _check_mapping(f"{where}.{key}", doc.get(key, {}))
             for name, definition in section.items():
@@ -250,6 +287,7 @@ __all__ = [
     "CARDS_RELPATH",
     "PROTOCOL_VERSION",
     "CatalogError",
+    "MAX_SAFE_INTEGER",
     "binding",
     "canonical_form",
     "catalog_sha256",

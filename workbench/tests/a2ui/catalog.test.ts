@@ -17,13 +17,13 @@ test('a2ui catalog: a flipped digit is refused with both hashes in the message',
   const local = { ...remote, sha256: (remote.sha256[0] === '0' ? '1' : '0') + remote.sha256.slice(1) };
   assert.throws(
     () => verifyCatalogHashes(local, remote),
-    (e: unknown) => e instanceof CatalogMismatchError && e.message.includes(local.sha256) && e.message.includes(remote.sha256) && /目录哈希不一致/.test(e.message),
+    (e: unknown) => e instanceof CatalogMismatchError && e.message.includes(local.sha256) && e.message.includes(remote.sha256) && e.reasonKey === 'a2ui.error.hashMismatch',
   );
   assert.equal(hashPrefix(local.sha256).length, 12);
 });
 
 test('a2ui catalog: identity, version and shape are checked before the hash', () => {
-  assert.throws(() => verifyCatalogHashes(remote, { ...remote, catalogId: 'https://elsewhere.test/x' }), /目录标识不一致/);
-  assert.throws(() => verifyCatalogHashes(remote, { ...remote, protocolVersion: '0.9' }), /协议版本不一致/);
-  assert.throws(() => verifyCatalogHashes(remote, { ...remote, sha256: 'abc' }), /格式不对/);
+  assert.throws(() => verifyCatalogHashes(remote, { ...remote, catalogId: 'https://elsewhere.test/x' }), (e: unknown) => e instanceof CatalogMismatchError && e.reasonKey === 'a2ui.error.catalogIdMismatch');
+  assert.throws(() => verifyCatalogHashes(remote, { ...remote, protocolVersion: '0.9' }), (e: unknown) => e instanceof CatalogMismatchError && e.reasonKey === 'a2ui.error.versionMismatch');
+  assert.throws(() => verifyCatalogHashes(remote, { ...remote, sha256: 'abc' }), (e: unknown) => e instanceof CatalogMismatchError && e.reasonKey === 'a2ui.error.hashShape');
 });

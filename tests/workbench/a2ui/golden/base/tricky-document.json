@@ -1,0 +1,110 @@
+{
+  "catalogId": "https://semantica.dev/a2ui/ontology-workbench/v1",
+  "protocolVersion": "1.0",
+  "components": {
+    "Tricky": {
+      "type": "object",
+      "description": "示例 · keys in every order and values at every boundary",
+      "properties": {
+        "component": {
+          "const": "Tricky"
+        },
+        "10": {
+          "type": "string"
+        },
+        "9": {
+          "type": "number",
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991
+        },
+        "1": {
+          "type": "integer",
+          "default": 0
+        },
+        "A": {
+          "type": "boolean"
+        },
+        "a": {
+          "type": "null"
+        },
+        "Z": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2
+        },
+        "z": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "名前": {
+          "type": "string",
+          "maxLength": 3
+        },
+        "名": {
+          "type": "string"
+        },
+        "emoji": {
+          "type": "string",
+          "description": "é 👨‍👩‍👧‍👦 عربى RTL"
+        },
+        "quoted": {
+          "type": "string",
+          "description": "line1\nline2\ttab \"quoted\" back\\slash \u0001 control"
+        }
+      },
+      "required": [
+        "component"
+      ],
+      "allowedParents": [
+        "Column",
+        "a",
+        "A",
+        "名"
+      ],
+      "allowedChildren": []
+    }
+  },
+  "functions": {
+    "trickyFn": {
+      "type": "object",
+      "returnType": "string",
+      "properties": {
+        "@call": {
+          "const": "trickyFn"
+        },
+        "args": {
+          "type": "object",
+          "properties": {
+            "2": {
+              "type": "string"
+            },
+            "1": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "1"
+          ],
+          "unevaluatedProperties": false
+        }
+      },
+      "required": [
+        "@call",
+        "args"
+      ]
+    }
+  },
+  "messages": {
+    "a2ui.tricky.quoted": {
+      "en": "Say \"hi\"\n",
+      "zh": "说「你好」\n"
+    },
+    "a2ui.tricky.empty": {
+      "en": "0 bytes",
+      "zh": "0 字节"
+    }
+  }
+}

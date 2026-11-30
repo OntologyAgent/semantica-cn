@@ -25,7 +25,7 @@ test('a2ui registry: deleting or adding a basic line is refused', () => {
   // in registry.json is what it catches); the pure checks take a manifest:
   assert.throws(
     () => assertCatalogImplemented(built.merged, { ...registry, functions: [] }),
-    (error: unknown) => error instanceof A2uiContractError && /formatIri/.test(error.message),
+    (error: unknown) => error instanceof A2uiContractError && error.params.names === 'copyText、formatBytes、formatIri、formatTimestamp、openEvidence、truncateMiddle',
   );
   const installed = [...basicCatalog.components.keys()];
   const stale = { ...registry, basic: [...registry.basic, 'NotInPackage'] };
@@ -34,14 +34,26 @@ test('a2ui registry: deleting or adding a basic line is refused', () => {
 
 test('a2ui registry: a catalog entry without an implementation is an error naming it', () => {
   const mutated = { ...built.merged, components: [{ name: 'GhostCard' }], functions: built.merged.functions };
-  assert.throws(() => assertCatalogImplemented(mutated, registry), (e: unknown) => e instanceof A2uiContractError && e.message === '目录组件缺少实现：GhostCard');
+  assert.throws(
+    () => assertCatalogImplemented(mutated, registry),
+    (e: unknown) => e instanceof A2uiContractError && e.key === 'a2ui.error.missingImplementation' && e.params.names === 'GhostCard',
+  );
   const missingFunction = { ...built.merged, functions: [...built.merged.functions, { name: 'vanish' }] };
-  assert.throws(() => assertCatalogImplemented(missingFunction, registry), (e: unknown) => e instanceof A2uiContractError && /vanish/.test(e.message));
+  assert.throws(
+    () => assertCatalogImplemented(missingFunction, registry),
+    (e: unknown) => e instanceof A2uiContractError && e.key === 'a2ui.error.missingImplementation' && e.params.names === 'vanish',
+  );
 });
 
 test('a2ui registry: an implementation without a catalog entry is an orphan', () => {
-  assert.throws(() => assertNoOrphans(built.merged, { ...registry, components: ['LonelyCard'] }), (e: unknown) => e instanceof A2uiContractError && /LonelyCard/.test(e.message));
-  assert.throws(() => assertNoOrphans(built.merged, { ...registry, functions: [...registry.functions, 'extra'] }), (e: unknown) => e instanceof A2uiContractError && /extra/.test(e.message));
+  assert.throws(
+    () => assertNoOrphans(built.merged, { ...registry, components: ['LonelyCard'] }),
+    (e: unknown) => e instanceof A2uiContractError && e.key === 'a2ui.error.orphan' && e.params.names === 'LonelyCard',
+  );
+  assert.throws(
+    () => assertNoOrphans(built.merged, { ...registry, functions: [...registry.functions, 'extra'] }),
+    (e: unknown) => e instanceof A2uiContractError && e.key === 'a2ui.error.orphan' && e.params.names === 'extra',
+  );
 });
 
 test('a2ui registry: the shipped catalog passes both checks; the golden snapshot is the built one', () => {
@@ -65,4 +77,24 @@ test('a2ui hash: adding a card file changes the hash and fails the contract unti
   ]);
   assert.notEqual(catalogSha256(withCard), built.sha256);
   assert.throws(() => assertCatalogImplemented(withCard, registry), (e: unknown) => e instanceof A2uiContractError && /OneCard/.test(e.message));
+});
+
+
+test('a2ui registry: contract errors carry a language key and parameters, never a translated string', async () => {
+  // The page translates; a thrown error must read the same in both languages.
+  const { useLanguage } = await import('../setup/i18n');
+  const { i18n } = await import('../setup/i18n');
+  let caught: unknown;
+  try {
+    assertCatalogImplemented({ ...built.merged, components: [{ name: 'GhostCard' }] }, registry);
+  } catch (error) {
+    caught = error;
+  }
+  assert.ok(caught instanceof A2uiContractError);
+  const error = caught as A2uiContractError;
+  assert.equal(/^[\u4e00-\u9fff]/.test(error.message), false, 'the message itself is not Chinese prose');
+  await useLanguage('zh');
+  assert.equal(i18n.t(error.key, error.params), '目录组件缺少实现：GhostCard');
+  await useLanguage('en');
+  assert.equal(i18n.t(error.key, error.params), 'The catalog declares GhostCard, which this renderer does not implement');
 });

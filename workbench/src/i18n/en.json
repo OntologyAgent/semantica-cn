@@ -112,7 +112,17 @@
     "a2ui": {
       "unknownComponent": "The catalog declares the component \"{{type}}\", which this renderer does not implement.",
       "unknownRelaxed": "Nothing was rendered for this component: the renderer has no implementation of it.",
-      "copy": "Copy"
+      "copy": "Copy",
+      "error": {
+        "missingImplementation": "The catalog declares {{names}}, which this renderer does not implement",
+        "orphan": "Implemented but not in the catalog: {{names}}",
+        "registryDisagrees": "registry.json's basic list disagrees with the installed @a2ui/web_core: missing {{missing}}, unknown {{unknown}}",
+        "functionsDisagreement": "registry.json lists functions {{listed}}; the renderer loads {{loaded}}",
+        "catalogIdMismatch": "The catalog id differs between the build and the server",
+        "versionMismatch": "The protocol version differs between the build and the server",
+        "hashShape": "The server's catalog hash is malformed",
+        "hashMismatch": "The catalog hashes differ between the build and the server"
+      }
     },
     "dev": {
       "title": "Debug page",
@@ -144,7 +154,8 @@
       "toolsHelp": "Only on this page: they change the in-memory copy of the built-in hash, nothing on disk or on the server.",
       "simulate": "Flip one digit of the built-in hash and compare",
       "restore": "Restore",
-      "hashPrefix": "Hash prefix"
+      "hashPrefix": "Hash prefix",
+      "markdownSample": "Raw HTML: <script>alert(\"x\")</script> and <b>bold?</b>\n\nImage: ![Sample image](https://example.invalid/pixel.png)\n\nLink: [Sample link](https://example.invalid/spec) and [relative link](/spec)"
     }
   }
 }

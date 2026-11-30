@@ -20,11 +20,15 @@ from pathlib import Path
 from typing import Any
 
 from semantica.workbench.a2ui.core import (
+    CATALOG_ID,
+    MAX_SAFE_INTEGER,
+    PROTOCOL_VERSION,
     binding,
     catalog_sha256,
     component,
     create_surface,
     handwritten_card_messages,
+    merge_documents,
     update_components,
     update_data_model,
 )
@@ -113,6 +117,77 @@ def check_catalog(merged: dict, registered: dict[str, Iterable[str]]) -> list[st
     return problems
 
 
+# ------------------------------------------------------------------ a tricky document
+#: A catalog document that exercises every place the two canonical-JSON
+#: implementations (Python here, the Node build mirror) could disagree:
+#: integer-like keys (JavaScript enumerates them numerically first), non-ASCII
+#: and case-sensitive key order, the safe-integer boundaries, strings with
+#: quotes, backslashes, control characters, emoji and combining marks, empty
+#: containers, and every JSON type. Both sides hash it to the same digest
+#: (`tricky-document.sha256`); the values neither side can reproduce — floats,
+#: integers beyond 2^53-1, lone surrogates — are refused by both (tests).
+TRICKY_DOCUMENT: dict = {
+    "catalogId": CATALOG_ID,
+    "protocolVersion": PROTOCOL_VERSION,
+    "components": {
+        "Tricky": {
+            "type": "object",
+            "description": "示例 · keys in every order and values at every boundary",
+            "properties": {
+                "component": {"const": "Tricky"},
+                "10": {"type": "string"},
+                "9": {
+                    "type": "number",
+                    "maximum": MAX_SAFE_INTEGER,
+                    "minimum": -MAX_SAFE_INTEGER,
+                },
+                "1": {"type": "integer", "default": 0},
+                "A": {"type": "boolean"},
+                "a": {"type": "null"},
+                "Z": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
+                "z": {
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
+                "名前": {"type": "string", "maxLength": 3},
+                "名": {"type": "string"},
+                "emoji": {"type": "string", "description": "é 👨‍👩‍👧‍👦 عربى RTL"},
+                "quoted": {
+                    "type": "string",
+                    "description": (
+                        'line1\nline2\ttab "quoted" back\\slash \u0001 control'
+                    ),
+                },
+            },
+            "required": ["component"],
+            "allowedParents": ["Column", "a", "A", "名"],
+            "allowedChildren": [],
+        }
+    },
+    "functions": {
+        "trickyFn": {
+            "type": "object",
+            "returnType": "string",
+            "properties": {
+                "@call": {"const": "trickyFn"},
+                "args": {
+                    "type": "object",
+                    "properties": {"2": {"type": "string"}, "1": {"type": "integer"}},
+                    "required": ["1"],
+                    "unevaluatedProperties": False,
+                },
+            },
+            "required": ["@call", "args"],
+        }
+    },
+    "messages": {
+        "a2ui.tricky.quoted": {"en": 'Say "hi"\n', "zh": "说「你好」\n"},
+        "a2ui.tricky.empty": {"en": "0 bytes", "zh": "0 字节"},
+    },
+}
+
+
 # ------------------------------------------------------------------ golden samples
 def _dump(path: Path, data: Any) -> None:
     path.write_text(
@@ -171,6 +246,8 @@ def export_golden(out_dir: Path, merged: dict | None = None) -> dict[str, Path]:
         "reconnect": out_dir / "reconnect.json",
         "duplicate-create": out_dir / "duplicate-create.json",
         "missing-impl": out_dir / "missing-impl.json",
+        "tricky": out_dir / "tricky-document.json",
+        "tricky-sha256": out_dir / "tricky-document.sha256",
     }
     _dump(files["catalog"], merged)
     files["sha256"].write_text(catalog_sha256(merged) + "\n", encoding="utf-8")
@@ -211,14 +288,23 @@ def export_golden(out_dir: Path, merged: dict | None = None) -> dict[str, Path]:
             "messages": missing_impl_messages(),
         },
     )
+    _dump(files["tricky"], TRICKY_DOCUMENT)
+    files["tricky-sha256"].write_text(tricky_document_sha256() + "\n", encoding="utf-8")
     return files
+
+
+def tricky_document_sha256() -> str:
+    """The catalog hash of the tricky document alone (both sides must agree)."""
+    return catalog_sha256(merge_documents([("tricky-document.json", TRICKY_DOCUMENT)]))
 
 
 __all__ = [
     "LANGUAGES",
     "MISSING_IMPL_TYPE",
     "REGISTRY_RELPATH",
+    "TRICKY_DOCUMENT",
     "check_catalog",
+    "tricky_document_sha256",
     "default_registry_path",
     "duplicate_create_messages",
     "export_golden",

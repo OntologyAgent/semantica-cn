@@ -65,8 +65,9 @@ def _check_json_value(where: str, value: Any) -> None:
     The catalog hash is computed on both sides (Python here, the Node build
     mirror in ``workbench/scripts/support/a2ui-catalog.mjs``); these values
     serialize differently there: non-integer numbers (``1.0``, ``1e16``),
-    integers beyond 2^53-1 (``JSON.parse`` loses precision) and strings with
-    a lone surrogate. Refusing them keeps the two hashes equal by construction.
+    integers beyond 2^53-1 (``JSON.parse`` loses precision) and strings or
+    object keys with a lone surrogate. Refusing them keeps the two hashes
+    equal by construction.
     """
     if value is None or isinstance(value, bool):
         return
@@ -88,6 +89,8 @@ def _check_json_value(where: str, value: Any) -> None:
         return
     if isinstance(value, dict):
         for key, item in value.items():
+            if any("\ud800" <= ch <= "\udfff" for ch in key):
+                raise CatalogError(f"{where}: lone surrogate in key")
             _check_json_value(f"{where}.{key}", item)
         return
     raise CatalogError(f"{where}: unsupported value of type {type(value).__name__}")

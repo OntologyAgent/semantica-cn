@@ -152,6 +152,10 @@ TRICKY_DOCUMENT: dict = {
                 },
                 "名前": {"type": "string", "maxLength": 3},
                 "名": {"type": "string"},
+                # UTF-16 code-unit order puts the astral key (a surrogate pair,
+                # 0xD800…) BEFORE U+E000; code-point order puts it after.
+                "\ue000": {"type": "string"},
+                "𐀀": {"type": "string"},
                 "emoji": {"type": "string", "description": "é 👨‍👩‍👧‍👦 عربى RTL"},
                 "quoted": {
                     "type": "string",

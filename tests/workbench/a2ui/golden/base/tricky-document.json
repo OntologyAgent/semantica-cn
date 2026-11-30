@@ -46,6 +46,12 @@
         "名": {
           "type": "string"
         },
+        "": {
+          "type": "string"
+        },
+        "𐀀": {
+          "type": "string"
+        },
         "emoji": {
           "type": "string",
           "description": "é 👨‍👩‍👧‍👦 عربى RTL"

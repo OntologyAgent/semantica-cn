@@ -154,7 +154,10 @@ export function checkJsonValue(where, value) {
     return;
   }
   if (typeof value === 'object') {
-    for (const key of Object.keys(value)) checkJsonValue(`${where}.${key}`, value[key]);
+    for (const key of Object.keys(value)) {
+      if (LONE_SURROGATE.test(key)) throw new CatalogError(`${where}: lone surrogate in key`);
+      checkJsonValue(`${where}.${key}`, value[key]);
+    }
     return;
   }
   throw new CatalogError(`${where}: unsupported value of type ${typeof value}`);
@@ -226,6 +229,7 @@ export function canonicalJson(value) {
       parts.push('{');
       const keys = Object.keys(v).sort(byCodePoint);
       keys.forEach((key, index) => {
+        if (LONE_SURROGATE.test(key)) throw new CatalogError('lone surrogate in key');
         if (index > 0) parts.push(',');
         parts.push(`${JSON.stringify(key)}:`);
         write(v[key]);

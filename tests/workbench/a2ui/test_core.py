@@ -263,6 +263,8 @@ def test_values_neither_side_can_reproduce_are_refused_with_a_location() -> None
         merge_documents([("cards/x.json", doc(-MAX_SAFE_INTEGER - 1))])
     with pytest.raises(CatalogError, match="lone surrogate"):
         merge_documents([("cards/x.json", doc("bad \ud800 here"))])
+    with pytest.raises(CatalogError, match="lone surrogate in key"):
+        merge_documents([("cards/x.json", _card("Alpha", {"bad\udcff": 1}))])
     # Boundaries and astral characters are fine: Python keeps them as written.
     merged = merge_documents(
         [

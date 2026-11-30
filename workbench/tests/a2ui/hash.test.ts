@@ -41,6 +41,19 @@ test('a2ui hash: the serializer writes keys in code-point order itself, whatever
   assert.equal(canonicalJson({ n: [null, true, false, 0, -1] }).toString(), '{"n":[null,true,false,0,-1]}');
 });
 
+test('a2ui hash: the fixture tells code-point order from UTF-16 code-unit order', () => {
+  const tricky = golden('tricky-document.json');
+  const keys = Object.keys(tricky.components.Tricky.properties);
+  assert.ok(keys.includes('\ue000') && keys.includes('𐀀'), 'the discriminating pair is in the fixture');
+  const text = canonicalJson(mergeDocuments([['tricky-document.json', tricky]])).toString();
+  assert.ok(text.indexOf('"\ue000"') < text.indexOf('"𐀀"'), 'code-point order: U+E000 before U+10000 (code units would reverse them)');
+  // A plain sort() would pass every other assertion in this file.
+  const sortedByUnits = [...keys].sort();
+  assert.equal(sortedByUnits.indexOf('𐀀') < sortedByUnits.indexOf('\ue000'), true, 'and that is exactly what the wrong order looks like');
+  assert.throws(() => canonicalJson({ 'bad\udcff': 1 }), /lone surrogate in key/);
+  assert.throws(() => mergeDocuments([['d', { components: { Bad: { type: 'object', properties: { component: { const: 'Bad' } }, 'x\udcff': 1 } } }]]), /lone surrogate in key/);
+});
+
 test('a2ui hash: astral characters are fine, lone surrogates are refused', () => {
   assert.equal(catalogSha256(mergeDocuments([['d', { messages: { 'a2ui.x': { en: '👨‍👩‍👧‍👦', zh: '中' } } }]])).length, 64);
   assert.throws(() => canonicalJson({ s: 'bad \ud800 here' }), /lone surrogate/);

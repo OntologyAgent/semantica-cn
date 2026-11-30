@@ -299,5 +299,8 @@ test('a2ui (review O5): only the four v1.0 operations are permitted, by name', (
     { version: '1.0', deleteSurface: { surfaceId: sid } },
   ]);
   assert.deepEqual(allowed, []);
+  // The pin itself, read from the processor's configuration (deleting it from the factory turns this red).
+  const internals = made.processor as unknown as { validationConfig?: { allowedMessages?: string[] } };
+  assert.deepEqual(internals.validationConfig?.allowedMessages, ['createSurface', 'deleteSurface', 'updateComponents', 'updateDataModel']);
   made.dispose();
 });

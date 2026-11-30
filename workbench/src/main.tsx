@@ -6,6 +6,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/a2ui-tokens.css';
 import './shell/shell.css';
+import './dev/dev.css';
 import { App } from './App';
 
 const root = document.getElementById('root');

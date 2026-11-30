@@ -37,6 +37,8 @@ export const MATRIX = [
   { path: '/console', state: null, label: 'not-delivered' },
   { path: '/governance', state: null, label: 'not-delivered' },
   { path: '/nowhere', state: null, label: 'not-found' },
+  // WP05: the #dev page (same page at /dev), with its card rendered
+  { path: '/dev', state: null, label: 'dev' },
 ];
 
 const DEFAULT_WIDTHS = [375, 768, 1024, 1440];

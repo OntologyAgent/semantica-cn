@@ -9,7 +9,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 
 import { App } from '../../src/App';
 import { changeLanguage } from '../../src/i18n';
-import { navigate, routes } from '../../src/router';
+import { navigate, navRoutes, routes } from '../../src/router';
 import { ErrorBoundary } from '../../src/shell/ErrorBoundary';
 import { getActiveKey, listVerifiedIdentities } from '../../src/security/keys';
 import { errorAnswer, healthAnswer, identityAnswer, installFetchStub, type FetchStub } from '../setup/fetch-stub';
@@ -165,7 +165,8 @@ test('shell: every destination is reachable, each is one h1, undelivered ones sa
   const stub = installFetchStub();
   try {
     await mountShell(stub);
-    for (const route of routes) {
+    // Every destination the navigation lists is reachable and says what it is.
+    for (const route of navRoutes()) {
       act(() => navigate(route.path));
       const titles = h1s();
       assert.equal(titles.length, 1, route.path);
@@ -188,6 +189,19 @@ test('shell: every destination is reachable, each is one h1, undelivered ones sa
     assert.ok(document.querySelector('main')?.textContent, 'not blank');
     fireEvent.click(screen.getByRole('link', { name: 'Back to overview' }));
     assert.equal(h1s()[0].textContent, 'Overview');
+    // The debug entry (WP05) is registered but never in the navigation; `#dev` opens it from any page.
+    assert.equal(navRoutes().length, 7);
+    assert.deepEqual(routes.filter((route) => !route.nav).map((route) => route.path), ['/dev']);
+    assert.equal(screen.getByRole('navigation', { name: 'Navigation' }).textContent?.includes('Debug page'), false, 'the navigation lists no debug entry');
+    await act(async () => {
+      window.history.pushState(null, '', '/#dev');
+      window.dispatchEvent(new window.PopStateEvent('popstate'));
+    });
+    await waitFor(() => assert.equal(h1s()[0]?.textContent, 'Debug page'));
+    act(() => navigate('/dev'));
+    await waitFor(() => assert.equal(h1s()[0]?.textContent, 'Debug page'));
+    act(() => navigate('/'));
+    await waitFor(() => assert.equal(h1s()[0].textContent, 'Overview'));
   } finally {
     stub.restore();
   }
@@ -207,6 +221,7 @@ const labels: Record<string, string> = {
   'nav.versions': 'Versions',
   'nav.console': 'Tasks',
   'nav.governance': 'Governance',
+  'nav.dev': 'Debug page',
 };
 
 test('shell: switching language changes the copy and <html lang>, remembers only that, and never shows a raw key', async () => {
@@ -265,13 +280,13 @@ test('shell: one navigation bar — expanded by default, folded to icons by the 
     assert.equal(bar().classList.contains('sidebar--folded'), false, 'wide: expanded by default');
     assert.ok(bar().querySelector('.sidebar__label'), 'rows carry their names');
     assert.match(bar().textContent ?? '', /Not delivered/, 'undelivered ones carry their badge');
-    assert.equal(bar().querySelectorAll('.sidebar__item').length, routes.length);
+    assert.equal(bar().querySelectorAll('.sidebar__item').length, navRoutes().length);
 
     // Under 980px the bar folds to icons; every row keeps its accessible name.
     act(() => setMediaQuery(NARROW_QUERY, true));
     await waitFor(() => assert.ok(bar().classList.contains('sidebar--folded')));
     assert.equal(document.querySelector('.sidebar--drawer'), null, 'nothing floats until asked');
-    for (const route of routes) {
+    for (const route of navRoutes()) {
       const item = within(bar()).getByRole('link', { name: i18nLabel(route.labelKey) });
       assert.equal(item.closest('#sidebar') !== null, true, `${route.path} is on the bar`);
     }
@@ -279,7 +294,7 @@ test('shell: one navigation bar — expanded by default, folded to icons by the 
     fireEvent.click(screen.getByRole('button', { name: 'Expand navigation' }));
     await waitFor(() => assert.ok(document.querySelector('.sidebar--drawer')));
     const drawer = document.querySelector('.sidebar--drawer') as HTMLElement;
-    assert.equal(drawer.querySelectorAll('.sidebar__item').length, routes.length);
+    assert.equal(drawer.querySelectorAll('.sidebar__item').length, navRoutes().length);
     fireEvent.click(within(drawer).getByRole('link', { name: /Projects/ }));
     await waitFor(() => assert.equal(document.querySelector('.sidebar--drawer'), null, 'choosing a page closes the panel'));
     assert.equal(h1s()[0].textContent, 'Projects');
@@ -290,7 +305,7 @@ test('shell: one navigation bar — expanded by default, folded to icons by the 
     assert.equal(document.querySelector('.sidebar--drawer'), null);
     fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
     await waitFor(() => assert.ok(bar().classList.contains('sidebar--folded')));
-    assert.equal(bar().querySelectorAll('.sidebar__item').length, routes.length, 'folded rows are still there, icons only');
+    assert.equal(bar().querySelectorAll('.sidebar__item').length, navRoutes().length, 'folded rows are still there, icons only');
     fireEvent.click(screen.getByRole('button', { name: 'Expand navigation' }));
     await waitFor(() => assert.equal(bar().classList.contains('sidebar--folded'), false));
   } finally {

@@ -21,7 +21,8 @@
       "versions": "Versions",
       "console": "Tasks",
       "governance": "Governance",
-      "notDelivered": "Not delivered"
+      "notDelivered": "Not delivered",
+      "dev": "Debug page"
     },
     "shell": {
       "appTitle": "Semantica Ontology Workbench",
@@ -107,6 +108,43 @@
       "notDeliveredTitle": "This module has not been delivered",
       "notDeliveredHelp": "The destination is registered; a later work package delivers its page.",
       "showStates": "Show states"
+    },
+    "a2ui": {
+      "unknownComponent": "The catalog declares the component \"{{type}}\", which this renderer does not implement.",
+      "unknownRelaxed": "Nothing was rendered for this component: the renderer has no implementation of it.",
+      "copy": "Copy"
+    },
+    "dev": {
+      "title": "Debug page",
+      "intro": "Shows the A2UI catalog contract in this browser: hash comparison, a handwritten card, the Markdown policy and the error channels. Nothing here is in the navigation.",
+      "sampleData": "Sample data",
+      "catalogStatus": "Catalog status",
+      "catalogId": "Catalog id",
+      "protocolVersion": "Protocol version",
+      "componentCount": "Components",
+      "functionCount": "Functions",
+      "localHash": "Built-in hash",
+      "serverHash": "Server hash",
+      "verdict": "Verdict",
+      "consistent": "Catalog consistent",
+      "inconsistent": "Catalog hash mismatch",
+      "comparing": "Comparing the catalog…",
+      "contractFailed": "The catalog declares something this renderer does not implement",
+      "refused": "Catalog hash mismatch — rendering refused",
+      "why": "Why",
+      "cardSection": "Handwritten card",
+      "cardRefused": "The card is not rendered: the catalog contract does not hold (see above).",
+      "markdownSection": "Markdown policy sample",
+      "markdownHelp": "Raw HTML stays text, an image is its alt text, a link is text with a copy button.",
+      "errorsSection": "Error channels",
+      "zero": "Zero errors",
+      "processorErrors": "Processor errors: {{count}}",
+      "surfaceErrors": "Surface errors: {{count}}",
+      "toolsSection": "Demo controls",
+      "toolsHelp": "Only on this page: they change the in-memory copy of the built-in hash, nothing on disk or on the server.",
+      "simulate": "Flip one digit of the built-in hash and compare",
+      "restore": "Restore",
+      "hashPrefix": "Hash prefix"
     }
   }
 }

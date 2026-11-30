@@ -24,7 +24,7 @@ test('i18n: every key resolves to a non-empty text that is not the key itself', 
   for (const language of ['en', 'zh'] as const) {
     await i18n.changeLanguage(language);
     // Every interpolation placeholder gets a value, so a leftover `{{…}}` is a real defect.
-    const params = { time: 'T', name: 'N', path: '/p' };
+    const params = { time: 'T', name: 'N', path: '/p', type: 'T', count: 1, prefix: 'abc' };
     for (const key of EN) {
       const value = text(key, params);
       assert.ok(typeof value === 'string' && value.trim().length > 0, `${key} is empty in ${language}`);

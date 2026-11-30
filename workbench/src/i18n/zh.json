@@ -21,7 +21,8 @@
       "versions": "版本",
       "console": "任务台",
       "governance": "治理",
-      "notDelivered": "未交付"
+      "notDelivered": "未交付",
+      "dev": "调试入口"
     },
     "shell": {
       "appTitle": "Semantica 本体建模工作台",
@@ -107,6 +108,43 @@
       "notDeliveredTitle": "此模块尚未交付",
       "notDeliveredHelp": "这个目的地已经登记，页面由后续工作包交付。",
       "showStates": "显示各状态"
+    },
+    "a2ui": {
+      "unknownComponent": "目录声明了组件「{{type}}」，渲染端没有它的实现。",
+      "unknownRelaxed": "这个组件没有被渲染：渲染端没有它的实现。",
+      "copy": "复制"
+    },
+    "dev": {
+      "title": "调试入口",
+      "intro": "在真实浏览器里展示 A2UI 目录契约：哈希比对、一张手写卡片、Markdown 策略与两个错误通道。这里的东西都不进导航。",
+      "sampleData": "示例数据",
+      "catalogStatus": "目录状态",
+      "catalogId": "目录标识",
+      "protocolVersion": "协议版本",
+      "componentCount": "组件数",
+      "functionCount": "函数数",
+      "localHash": "本地哈希",
+      "serverHash": "服务器哈希",
+      "verdict": "结论",
+      "consistent": "目录一致",
+      "inconsistent": "目录哈希不一致",
+      "comparing": "正在比对目录…",
+      "contractFailed": "目录声明了渲染端没有实现的东西",
+      "refused": "目录哈希不一致，拒绝渲染",
+      "why": "原因",
+      "cardSection": "手写卡片渲染区",
+      "cardRefused": "卡片未渲染：目录契约不成立（见上方错误）。",
+      "markdownSection": "Markdown 策略样本区",
+      "markdownHelp": "原始 HTML 以文字显示，图片只剩替代文字，链接显示为文字并带「复制」。",
+      "errorsSection": "错误通道",
+      "zero": "零错误",
+      "processorErrors": "处理器错误 {{count}}",
+      "surfaceErrors": "界面区域错误 {{count}}",
+      "toolsSection": "演示辅助",
+      "toolsHelp": "只存在于调试入口：只改内存里的本地哈希副本，不改文件、不改服务器。",
+      "simulate": "把本地哈希改掉一位再比对",
+      "restore": "恢复",
+      "hashPrefix": "哈希前缀"
     }
   }
 }

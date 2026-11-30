@@ -13,8 +13,10 @@ export interface RouteEntry {
   path: string;
   /** Whether the destination appears in the sidebar. */
   nav: boolean;
+  /** Opened through `#dev` on any address (the debug entry); never in the navigation. */
+  devHash?: true;
   /** i18n key of the label (a `nav.*` key). */
-  labelKey: 'nav.overview' | 'nav.projects' | 'nav.ontology' | 'nav.quality' | 'nav.versions' | 'nav.console' | 'nav.governance';
+  labelKey: 'nav.overview' | 'nav.projects' | 'nav.ontology' | 'nav.quality' | 'nav.versions' | 'nav.console' | 'nav.governance' | 'nav.dev';
   /** A registered but undelivered module shows the shell's NotDelivered state. */
   delivered: boolean;
   /** Lazy-loaded page component; absent for undelivered modules. */
@@ -35,12 +37,19 @@ export const routes: RouteEntry[] = [
   { path: '/versions', nav: true, labelKey: 'nav.versions', delivered: false },
   { path: '/console', nav: true, labelKey: 'nav.console', delivered: false },
   { path: '/governance', nav: true, labelKey: 'nav.governance', delivered: false },
+  // The debug entry (WP05): reachable through `#dev` or `/dev`, never listed.
+  { path: '/dev', nav: false, devHash: true, labelKey: 'nav.dev', delivered: true, component: () => import('./dev/DevPage') },
 ];
 
 /** Page path without the hash; unknown paths yield null. */
 export function matchRoute(pathname: string): RouteEntry | null {
   const path = pathname.replace(/\/+$/, '') || '/';
   return routes.find((route) => route.path === path) ?? null;
+}
+
+/** The entries the navigation lists (the debug entry never is). */
+export function navRoutes(): RouteEntry[] {
+  return routes.filter((route) => route.nav);
 }
 
 export interface Location {

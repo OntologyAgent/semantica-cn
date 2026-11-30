@@ -6,7 +6,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { type PageProps, Link, matchRoute, routes, useLocation } from '../router';
+import { type PageProps, Link, matchRoute, navRoutes, routes, useLocation } from '../router';
 import { clearActiveKey, switchIdentity, useKeys } from '../security/keys';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LanguageToggle } from './LanguageToggle';
@@ -119,7 +119,7 @@ function Sidebar({
         <MenuIcon />
       </button>
       <ul className="sidebar__list">
-        {routes.map((route) => {
+        {navRoutes().map((route) => {
           const Icon = icons[route.labelKey as keyof typeof icons];
           const selected = current === route.path;
           const label = t(route.labelKey);
@@ -195,9 +195,13 @@ for (const route of routes) {
 
 function Content() {
   const { t } = useTranslation();
-  const { pathname, state } = useLocation();
+  const { pathname, hash, state } = useLocation();
   const route = matchRoute(pathname);
   const Page = route ? pages.get(route.path) : undefined;
+  // `#dev` opens the debug entry from any address (WP05 T028); the page's own
+  // path is `/dev`. Neither is in the navigation.
+  const Dev = pages.get('/dev');
+  if (Dev && hash === 'dev' && route?.path !== '/dev') return <Dev forcedState={null} />;
   if (!route) return <NotFound />;
   // An undelivered module is still a screen: the noun h1, then the one-line state.
   if (!Page) {

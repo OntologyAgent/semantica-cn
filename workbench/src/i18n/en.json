@@ -10,8 +10,7 @@
       "never": "never"
     },
     "nav": {
-      "railLabel": "Modules",
-      "sidebarLabel": "Pages",
+      "sidebarLabel": "Navigation",
       "skipToContent": "Skip to main content",
       "toggleSidebar": "Collapse navigation",
       "expandSidebar": "Expand navigation",

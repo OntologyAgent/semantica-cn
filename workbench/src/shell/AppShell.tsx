@@ -1,8 +1,8 @@
-// The admin shell: icon rail (modules) + light sidebar (the pages of the
-// current module) + content area + identity area + language switch. Every
-// destination in the router is reachable; undelivered ones say so and never
-// show sample data. Retreat order when space runs out: fold the sidebar, then
-// the side panel (CSS), then tables become two-line lists (CSS).
+// The admin shell: one collapsible navigation bar + content area + identity
+// area + language switch. Every destination in the router is reachable;
+// undelivered ones say so and never show sample data. Retreat order when
+// space runs out: fold the navigation, then the side panel (CSS), then tables
+// become two-line lists (CSS).
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -84,37 +84,11 @@ function IdentityArea() {
   );
 }
 
-function Rail({ current }: { current: string }) {
-  const { t } = useTranslation();
-  return (
-    <nav className="rail" aria-label={t('nav.railLabel')}>
-      <ul className="rail__list">
-        {routes.map((route) => {
-          const Icon = icons[route.labelKey];
-          const label = t(route.labelKey);
-          const selected = current === route.path;
-          return (
-            <li key={route.path}>
-              <Link
-                to={route.path}
-                className={`rail__item${selected ? ' rail__item--selected' : ''}`}
-                label={label}
-                current={selected}
-                title={label}
-              >
-                <Icon />
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
-  );
-}
-
-// The sidebar is the labelled list of every destination: undelivered ones carry
-// their badge here. The rail is the same modules as icons, so they stay
-// reachable when the sidebar is folded. Grouped by module once one has pages.
+// One navigation bar with two states (the user's ruling of 2026-11-30):
+// expanded — every row is "icon + name", undelivered ones carry their badge;
+// collapsed — icons only, each still named for assistive technology. On a
+// wide screen the person folds or unfolds it (retreat step 1); narrower than
+// 980px it is folded by default and unfolds as a panel over the content.
 function Sidebar({
   current,
   collapsed,
@@ -129,9 +103,9 @@ function Sidebar({
   const { t } = useTranslation();
   return (
     <nav
-      className={`sidebar${collapsed && !drawer ? ' sidebar--folded' : ''}${drawer ? ' sidebar--drawer' : ''}`}
+      className={`sidebar${collapsed ? ' sidebar--folded' : ''}${drawer ? ' sidebar--drawer' : ''}`}
       aria-label={t('nav.sidebarLabel')}
-      id="sidebar"
+      id={drawer ? undefined : 'sidebar'}
     >
       <button
         type="button"
@@ -144,28 +118,33 @@ function Sidebar({
       >
         <MenuIcon />
       </button>
-      {!collapsed && (
-        <ul className="sidebar__list">
-          {routes.map((route) => {
-            const selected = current === route.path;
-            const label = t(route.labelKey);
-            return (
-              <li key={route.path}>
-                <Link
-                  to={route.path}
-                  className={`sidebar__item${selected ? ' sidebar__item--selected' : ''}`}
-                  current={selected}
-                  title={label}
-                  after={drawer ? onToggle : undefined}
-                >
-                  <span className="sidebar__label">{label}</span>
-                  {!route.delivered && <span className="sidebar__badge">{t('nav.notDelivered')}</span>}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <ul className="sidebar__list">
+        {routes.map((route) => {
+          const Icon = icons[route.labelKey as keyof typeof icons];
+          const selected = current === route.path;
+          const label = t(route.labelKey);
+          return (
+            <li key={route.path}>
+              <Link
+                to={route.path}
+                className={`sidebar__item${selected ? ' sidebar__item--selected' : ''}`}
+                // Folded rows are icon-only and need an explicit name; expanded
+                // rows are named by their visible text (name + badge).
+                label={collapsed ? label : undefined}
+                current={selected}
+                title={label}
+                after={drawer ? onToggle : undefined}
+              >
+                <span className="sidebar__icon" aria-hidden="true">
+                  <Icon />
+                </span>
+                <span className="sidebar__label">{label}</span>
+                {!route.delivered && <span className="sidebar__badge">{t('nav.notDelivered')}</span>}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
     </nav>
   );
 }
@@ -247,20 +226,15 @@ function useMediaQuery(query: string): boolean {
 export function AppShell() {
   const { t } = useTranslation();
   const { pathname, hash } = useLocation();
-  // Narrower than 980px the sidebar starts folded (the rail stays, with its
-  // accessible names); the menu button opens it as a drawer. Wider, the person
-  // may fold or unfold it (retreat step 1).
-  // Narrower than 980px the sidebar is folded by the stylesheet itself and the
-  // menu button opens it as a drawer (CSS keeps it folded even before React
-  // hears of a resize, so a live resize never flashes a wide sidebar). Wider,
-  // the person may fold or unfold it (retreat step 1).
+  // Narrower than 980px the bar is folded by default and the button unfolds it
+  // as a panel over the content; wider, the person folds or unfolds it in place.
   const narrow = useMediaQuery(NARROW);
-  const [folded, setFolded] = useState(false);
-  const [drawer, setDrawer] = useState(false);
+  const [preference, setPreference] = useState<'expanded' | 'collapsed' | null>(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (!narrow) setDrawer(false);
+    if (!narrow) setOpen(false);
   }, [narrow]);
-  const collapsed = narrow ? !drawer : folded;
+  const expanded = narrow ? open : preference !== 'collapsed';
   const devLinks = hash.startsWith('dev') || hash.startsWith('state=');
   return (
     <div className="shell">
@@ -272,13 +246,15 @@ export function AppShell() {
         <LanguageToggle />
       </header>
       <div className="shell__body">
-        <Rail current={pathname} />
         <Sidebar
           current={pathname}
-          collapsed={collapsed}
-          drawer={narrow && drawer}
-          onToggle={() => (narrow ? setDrawer((value) => !value) : setFolded((value) => !value))}
+          collapsed={narrow || !expanded}
+          drawer={false}
+          onToggle={() => (narrow ? setOpen((value) => !value) : setPreference(expanded ? 'collapsed' : 'expanded'))}
         />
+        {narrow && expanded && (
+          <Sidebar current={pathname} collapsed={false} drawer onToggle={() => setOpen(false)} />
+        )}
         <main id="main" className="content" tabIndex={-1}>
           <ErrorBoundary>
             <Suspense fallback={<Loading rows={4} />}>

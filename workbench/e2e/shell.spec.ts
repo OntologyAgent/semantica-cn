@@ -111,12 +111,12 @@ test('(f) switching language changes the copy and <html lang>, and never shows a
   await page.getByRole('button', { name: '语言: English' }).click();
   await expect(page.locator('h1')).toHaveText('Overview');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(page.locator('nav[aria-label="Modules"]')).toBeVisible();
+  await expect(page.locator('nav[aria-label="Navigation"]')).toBeVisible();
   expect(await page.locator('body').innerText()).not.toMatch(RAW_KEY_NAME);
   await page.getByRole('button', { name: 'Language: 中文' }).click();
   await expect(page.locator('h1')).toHaveText('概览');
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
-  await expect(page.locator('nav[aria-label="模块导航"]')).toBeVisible();
+  await expect(page.locator('nav[aria-label="导航"]')).toBeVisible();
   expect(await page.locator('body').innerText()).not.toMatch(RAW_KEY_NAME);
 });
 
@@ -149,8 +149,17 @@ test('every sidebar destination switches the content and the address; undelivere
   }
 });
 
-test('(g) at 768 and 375 there is no horizontal scroll and navigation stays reachable', async ({ page }) => {
+test('(g) the bar folds to icons and unfolds; at 768 and 375 there is no horizontal scroll and navigation stays reachable', async ({ page }) => {
   await enterKey(page, '建模者', keys);
+  // Wide: expanded by default (icon + name); the button folds it to icons and back.
+  await expect(page.locator('#sidebar')).not.toHaveClass(/sidebar--folded/);
+  await expect(page.locator('#sidebar .sidebar__label').first()).toBeVisible();
+  await page.getByRole('button', { name: '收起导航' }).click();
+  await expect(page.locator('#sidebar')).toHaveClass(/sidebar--folded/);
+  await expect(page.locator('#sidebar .sidebar__label').first()).toBeHidden();
+  await expect(page.locator('#sidebar').getByRole('link', { name: '项目', exact: true })).toBeVisible(); // folded: explicit name
+  await page.getByRole('button', { name: '展开导航' }).click();
+  await expect(page.locator('#sidebar .sidebar__label').first()).toBeVisible();
   for (const width of [768, 375]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.locator('.sidebar--folded')).toBeVisible();
@@ -161,9 +170,9 @@ test('(g) at 768 and 375 there is no horizontal scroll and navigation stays reac
     expect(title).not.toBeNull();
     expect(title!.x).toBeGreaterThanOrEqual(0);
     expect(title!.x + title!.width).toBeLessThanOrEqual(width);
-    // Every module is reachable by name from the rail, without opening anything.
+    // Every module is reachable by name from the folded bar, without opening anything.
     for (const destination of DESTINATIONS) {
-      await expect(page.locator('.rail').getByRole('link', { name: destination.label, exact: true })).toBeVisible();
+      await expect(page.locator('#sidebar').getByRole('link', { name: destination.label, exact: true })).toBeVisible();
     }
     // The menu opens the labelled list as a drawer; choosing a page closes it.
     await page.getByRole('button', { name: '展开导航' }).click();
@@ -173,7 +182,7 @@ test('(g) at 768 and 375 there is no horizontal scroll and navigation stays reac
     await expect(page.locator('.sidebar--drawer')).toHaveCount(0);
     await expect(page.locator('h1')).toHaveText('项目');
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-    await page.locator('.rail').getByRole('link', { name: '概览', exact: true }).click();
+    await page.locator('#sidebar').getByRole('link', { name: '概览', exact: true }).click();
     await expect(page.locator('h1')).toHaveText('概览');
   }
 });
@@ -223,7 +232,7 @@ test('states are reachable by address and render their copy', async ({ page }) =
 test('(b) the whole tour makes requests to one origin only and logs nothing', async ({ page }) => {
   await enterKey(page, '评审者', keys);
   for (const destination of DESTINATIONS) {
-    await page.locator('.rail').getByRole('link', { name: destination.label, exact: true }).click();
+    await page.locator('#sidebar').getByRole('link', { name: new RegExp(`^${destination.label}`) }).click();
     await expect(page.locator('h1')).toHaveText(destination.label);
   }
   await page.getByRole('button', { name: '语言: English' }).click();

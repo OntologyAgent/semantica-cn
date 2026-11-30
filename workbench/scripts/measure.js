@@ -77,8 +77,19 @@ export async function measureCell(session, { path, state = null, width, gate = f
   } else {
     await session.goto(path, state);
   }
-  // Let the layout settle (media-query listeners, fonts, the loading ladder's first frame).
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  // Let the layout settle: media-query listeners, fonts, and every running
+  // transition (the navigation bar animates its width for 200ms after a resize —
+  // measuring mid-animation would report the width it is leaving behind).
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const settled = () =>
+          document.getAnimations().every((animation) => animation.playState !== 'running');
+        const tick = () => (settled() ? resolve() : requestAnimationFrame(tick));
+        requestAnimationFrame(tick);
+        setTimeout(resolve, 1000); // never wait longer than this
+      }),
+  );
   const result = await page.evaluate(probe);
   const violations = [];
   if (result.overflow > 0) violations.push(`horizontal overflow of ${result.overflow}px`);

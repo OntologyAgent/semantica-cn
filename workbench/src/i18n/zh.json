@@ -10,8 +10,7 @@
       "never": "尚无"
     },
     "nav": {
-      "railLabel": "模块导航",
-      "sidebarLabel": "页面导航",
+      "sidebarLabel": "导航",
       "skipToContent": "跳到主要内容",
       "toggleSidebar": "收起导航",
       "expandSidebar": "展开导航",

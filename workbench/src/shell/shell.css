@@ -241,7 +241,7 @@
 
 .shell__body {
   display: grid;
-  /* rail, sidebar, content, side panel — four tracks, one per child */
+  /* navigation, content, side panel — three tracks, one per child */
   grid-template-columns: auto auto minmax(0, 1fr) auto;
   min-height: 0;
 }
@@ -258,42 +258,8 @@
   border-left: 1px solid var(--border);
 }
 
-/* ---------- icon rail (56): module entries with accessible names (aria-label + title) */
-.rail {
-  width: var(--rail-width);
-  padding: 8px 0;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-}
-
-.rail__list {
-  display: grid;
-  gap: 4px;
-  justify-items: center;
-}
-
-.rail__item {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--nav-row-height);
-  height: var(--nav-row-height);
-  border-radius: var(--radius-control);
-  color: var(--muted);
-}
-
-.rail__item:hover {
-  background: var(--raised);
-  color: var(--text);
-}
-
-.rail__item--selected,
-.rail__item--selected:hover {
-  background: var(--active);
-  color: var(--text);
-}
-
-/* ---------- sidebar (light; selected = neutral grey pill, no coloured bar) */
+/* ---------- the navigation bar: one bar, two states ---------- */
+/* Expanded (default on a wide screen): every row is "icon + name". */
 .sidebar {
   width: var(--sidebar-width);
   padding: 8px;
@@ -305,17 +271,30 @@
   transition: width var(--motion-enter);
 }
 
-/* Folded (retreat step 1): only the menu button remains; the rail keeps every module reachable. */
+/* Folded (retreat step 1, and by default under 980px): icons only, as wide as
+   the old icon rail; each row keeps its accessible name (aria-label + title). */
 .sidebar--folded {
-  width: auto;
+  width: var(--rail-width);
+  padding-inline: 0;
+  align-items: center;
 }
 
-.sidebar--folded .sidebar__list,
-.sidebar--folded .sidebar__heading {
+.sidebar--folded .sidebar__label,
+.sidebar--folded .sidebar__badge {
   display: none;
 }
 
-/* Open on a narrow screen: the page list floats as a drawer over the content. */
+.sidebar--folded .sidebar__toggle {
+  align-self: center;
+}
+
+.sidebar--folded .sidebar__item {
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
+
+/* Unfolded on a narrow screen: a panel over the content, next to the folded bar. */
 .sidebar--drawer {
   position: fixed;
   top: 48px;
@@ -360,6 +339,16 @@
 .sidebar__item--selected:hover {
   background: var(--active);
   font-weight: 500;
+}
+
+.sidebar__icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.sidebar__item--selected .sidebar__icon {
+  color: var(--text);
 }
 
 .sidebar__label {
@@ -649,14 +638,24 @@
     grid-template-columns: auto auto minmax(0, 1fr);
   }
 
-  /* The sidebar is folded here whatever React thinks yet; `.sidebar--drawer` is the exception. */
+  /* The bar is folded here whatever React thinks yet; the unfolded panel is
+     the exception (it is rendered as `.sidebar--drawer`). */
   .sidebar:not(.sidebar--drawer) {
-    width: auto;
+    width: var(--rail-width);
+    padding-inline: 0;
+    align-items: center;
   }
 
-  .sidebar:not(.sidebar--drawer) .sidebar__list,
-  .sidebar:not(.sidebar--drawer) .sidebar__heading {
+  .sidebar:not(.sidebar--drawer) .sidebar__label,
+  .sidebar:not(.sidebar--drawer) .sidebar__badge {
     display: none;
+  }
+
+  .sidebar:not(.sidebar--drawer) .sidebar__toggle,
+  .sidebar:not(.sidebar--drawer) .sidebar__item {
+    justify-content: center;
+    gap: 0;
+    padding: 0;
   }
 
   .side {

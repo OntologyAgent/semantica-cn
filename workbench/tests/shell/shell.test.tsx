@@ -1,7 +1,7 @@
 // The shell's red conditions (brief T022/T023): no shell without a key, the
 // unknown address is a state and not blank, exactly one h1 per screen, the
 // document language follows the switch, the selected state carries no colour
-// bar, the sidebar folds under 980px — and the key never leaves memory.
+// bar that folds to icons — and the key never leaves memory.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mock, test } from 'node:test';
@@ -172,13 +172,13 @@ test('shell: every destination is reachable, each is one h1, undelivered ones sa
       assert.equal(titles[0].textContent, i18nLabel(route.labelKey), route.path);
       if (route.delivered) {
         assert.ok(screen.getByRole('table', { name: 'Server capabilities' }), route.path);
-        assert.match(screen.getByRole('navigation', { name: 'Pages' }).textContent ?? '', /Not delivered/, `${route.path} is marked in the sidebar`);
+        assert.match(screen.getByRole('navigation', { name: 'Navigation' }).textContent ?? '', /Not delivered/, `${route.path} is marked in the navigation`);
       } else {
         assert.match(document.body.textContent ?? '', /This module has not been delivered/, route.path);
         assert.equal(document.querySelectorAll('table').length, 0, `${route.path} has no data table`);
       }
-      // The current destination is marked as the current page (on the rail and on the sidebar).
-      const current = screen.getAllByRole('link', { name: i18nLabel(route.labelKey) });
+      // The current destination is marked as the current page.
+      const current = screen.getAllByRole('link', { name: new RegExp(`^${i18nLabel(route.labelKey)}`) });
       assert.ok(current.length >= 1, route.path);
       for (const link of current) assert.equal(link.getAttribute('aria-current'), 'page', route.path);
     }
@@ -218,7 +218,7 @@ test('shell: switching language changes the copy and <html lang>, remembers only
     assert.equal(document.documentElement.lang, 'zh-CN');
     assert.equal(document.title, 'Semantica 本体建模工作台');
     assert.match(document.body.textContent ?? '', /未交付/);
-    assert.ok(screen.getByRole('navigation', { name: '模块导航' }));
+    assert.ok(screen.getByRole('navigation', { name: '导航' }));
     assert.doesNotMatch(document.body.textContent ?? '', RAW_KEY);
     assert.equal(window.localStorage.length, 1, 'the language choice is the only stored thing');
     assert.equal(window.localStorage.getItem('semantica.workbench.lang'), 'zh');
@@ -257,36 +257,42 @@ test('shell: states are reachable by address', async () => {
   }
 });
 
-test('shell: under 980px the sidebar folds, the rail keeps every module by name, and the menu opens a drawer', async () => {
+test('shell: one navigation bar — expanded by default, folded to icons by the button, a panel on narrow screens', async () => {
   const stub = installFetchStub();
   try {
     await mountShell(stub);
-    assert.ok(document.querySelector('.sidebar__list'), 'wide: the page list is open');
+    const bar = () => document.querySelector('#sidebar') as HTMLElement;
+    assert.equal(bar().classList.contains('sidebar--folded'), false, 'wide: expanded by default');
+    assert.ok(bar().querySelector('.sidebar__label'), 'rows carry their names');
+    assert.match(bar().textContent ?? '', /Not delivered/, 'undelivered ones carry their badge');
+    assert.equal(bar().querySelectorAll('.sidebar__item').length, routes.length);
+
+    // Under 980px the bar folds to icons; every row keeps its accessible name.
     act(() => setMediaQuery(NARROW_QUERY, true));
-    await waitFor(() => assert.ok(document.querySelector('.sidebar--folded')));
-    assert.equal(document.querySelector('.sidebar__list'), null, 'the page list is folded');
+    await waitFor(() => assert.ok(bar().classList.contains('sidebar--folded')));
     assert.equal(document.querySelector('.sidebar--drawer'), null, 'nothing floats until asked');
     for (const route of routes) {
-      const item = screen.getByRole('link', { name: i18nLabel(route.labelKey) });
-      assert.equal(item.closest('.rail') !== null, true, `${route.path} is on the rail`);
+      const item = within(bar()).getByRole('link', { name: i18nLabel(route.labelKey) });
+      assert.equal(item.closest('#sidebar') !== null, true, `${route.path} is on the bar`);
     }
+    // The button unfolds a panel over the content; choosing a page closes it.
     fireEvent.click(screen.getByRole('button', { name: 'Expand navigation' }));
     await waitFor(() => assert.ok(document.querySelector('.sidebar--drawer')));
-    assert.ok(document.querySelector('.sidebar__list'));
-    fireEvent.click(within(document.querySelector('.sidebar__list') as HTMLElement).getByRole('link', { name: /Projects/ }));
-    await waitFor(() => assert.equal(document.querySelector('.sidebar--drawer'), null, 'choosing a page closes the drawer'));
+    const drawer = document.querySelector('.sidebar--drawer') as HTMLElement;
+    assert.equal(drawer.querySelectorAll('.sidebar__item').length, routes.length);
+    fireEvent.click(within(drawer).getByRole('link', { name: /Projects/ }));
+    await waitFor(() => assert.equal(document.querySelector('.sidebar--drawer'), null, 'choosing a page closes the panel'));
     assert.equal(h1s()[0].textContent, 'Projects');
 
-    // Back on a wide screen the drawer is gone and the person may fold or unfold (retreat step 1).
+    // Back on a wide screen the panel is gone and the button folds or unfolds in place (retreat step 1).
     act(() => setMediaQuery(NARROW_QUERY, false));
-    await waitFor(() => assert.equal(document.querySelector('.sidebar--folded'), null));
-    assert.ok(document.querySelector('.sidebar__list'));
+    await waitFor(() => assert.equal(bar().classList.contains('sidebar--folded'), false));
     assert.equal(document.querySelector('.sidebar--drawer'), null);
     fireEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
-    await waitFor(() => assert.ok(document.querySelector('.sidebar--folded')));
-    assert.equal(document.querySelector('.sidebar__list'), null);
+    await waitFor(() => assert.ok(bar().classList.contains('sidebar--folded')));
+    assert.equal(bar().querySelectorAll('.sidebar__item').length, routes.length, 'folded rows are still there, icons only');
     fireEvent.click(screen.getByRole('button', { name: 'Expand navigation' }));
-    await waitFor(() => assert.ok(document.querySelector('.sidebar__list')));
+    await waitFor(() => assert.equal(bar().classList.contains('sidebar--folded'), false));
   } finally {
     stub.restore();
     act(() => setMediaQuery(NARROW_QUERY, false));
@@ -372,7 +378,7 @@ test('shell: stylesheets outside tokens.css carry no literal colour, and the sel
     [...withoutComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter((match) => match[1].split(',').some((part) => part.trim() === selector))
       .map((match) => match[2]);
-  for (const selector of ['.sidebar__item--selected', '.rail__item--selected']) {
+  for (const selector of ['.sidebar__item--selected']) {
     const blocks = blocksOf(shell, selector);
     assert.ok(blocks.length >= 1, selector);
     for (const block of blocks) {
@@ -380,7 +386,7 @@ test('shell: stylesheets outside tokens.css carry no literal colour, and the sel
       assert.doesNotMatch(block, /border|box-shadow|outline/, `${selector} has no bar and no shadow`);
     }
   }
-  assert.match(blocksOf(shell, '.rail').join(), /width: var\(--rail-width\)/);
-  assert.match(blocksOf(shell, '.rail__item').join(), /width: var\(--nav-row-height\)/);
+  assert.match(blocksOf(shell, '.sidebar--folded').join(), /width: var\(--rail-width\)/);
+  assert.equal(/\.rail\b/.test(shell), false, 'the two-bar layout is gone');
   assert.match(blocksOf(shell, '.sidebar').join(), /width: var\(--sidebar-width\)/);
 });

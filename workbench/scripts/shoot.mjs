@@ -10,7 +10,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { openSession } from './lib/session.mjs';
+import { openSession } from './support/session.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 

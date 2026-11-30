@@ -8,7 +8,7 @@
 // `--assert` exits 1 when any width overflows horizontally, any focusable
 // element is covered or off the viewport, or the screen does not have exactly
 // one h1. scripts/a11y-scan.mjs imports `measureCell` for the same checks.
-import { openSession } from './lib/session.mjs';
+import { openSession } from './support/session.mjs';
 
 export const DEFAULT_WIDTHS = [375, 768, 1024, 1440];
 

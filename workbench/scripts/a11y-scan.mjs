@@ -17,7 +17,7 @@ import AxeBuilder from '@axe-core/playwright';
 import axe from 'axe-core';
 
 import { measureCell } from './measure.js';
-import { openSession } from './lib/session.mjs';
+import { openSession } from './support/session.mjs';
 
 /** The pages and the states reachable by address. `gate` cells stay on the key gate. */
 export const MATRIX = [

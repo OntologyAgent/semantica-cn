@@ -44,8 +44,8 @@ test.afterEach(async ({ page }, testInfo) => {
   // The deliberate 401 of the invalid-key test is the only allowed failed request.
   if (testInfo.title.includes('invalid key')) failed.push({ path: '/api/identity', status: 401 });
   await assertNoKeyLeak(page, allKeys(), watch);
+  // The real CSP check: `securitypolicyviolation` events collected in the page.
   expect(await cspViolations(page), 'content security policy violations').toEqual([]);
-  expect(watch.cspViolations, 'content security policy violations').toEqual([]);
   watch.assertClean({ allowFailed: failed });
 });
 

@@ -75,11 +75,9 @@ export interface PageWatch {
   consoleErrors: ConsoleLine[];
   /** Uncaught exceptions in the page. */
   pageErrors: string[];
-  /** `securitypolicyviolation` events, as `directive blocked-uri`. */
-  cspViolations: string[];
   /** Distinct origin hosts of every request. */
   hosts: Set<string>;
-  /** Non-2xx responses and failed requests by URL (`errorText` for the latter). */
+  /** Responses with status >= 400 and failed requests (`errorText` for the latter). */
   failedResponses: { url: string; status: number; errorText?: string }[];
   /** Assert: zero console/page errors, zero CSP violations, all requests same-origin,
    * and no failed response other than the ones the test declares it expects. */
@@ -90,7 +88,6 @@ export interface PageWatch {
 export function watchPage(page: Page): PageWatch {
   const consoleErrors: ConsoleLine[] = [];
   const pageErrors: string[] = [];
-  const cspViolations: string[] = [];
   const hosts = new Set<string>();
   const failedResponses: { url: string; status: number; errorText?: string }[] = [];
   const failedUrls = new Map<string, number>();
@@ -102,7 +99,9 @@ export function watchPage(page: Page): PageWatch {
   page.on('pageerror', (error) => pageErrors.push(String(error)));
   page.on('request', (request) => hosts.add(new URL(request.url()).host));
   page.on('response', (response: Response) => {
-    if (!response.ok()) {
+    // A 304 is a cache revalidation answering a conditional request, not a
+    // failure (the reload test hits it on /assets/*); 3xx redirects are fine.
+    if (response.status() >= 400) {
       failedResponses.push({ url: response.url(), status: response.status() });
       failedUrls.set(response.url(), response.status());
     }
@@ -121,7 +120,6 @@ export function watchPage(page: Page): PageWatch {
   return {
     consoleErrors,
     pageErrors,
-    cspViolations,
     hosts,
     failedResponses,
     assertClean({ allowFailed = [] } = {}) {

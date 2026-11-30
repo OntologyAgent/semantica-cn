@@ -423,7 +423,11 @@ def test_error_envelope_for_http_validation_and_unhandled_errors(
 def test_route_modules_are_discovered_in_name_order(
     settings: Settings, client: TestClient
 ) -> None:
-    assert register_routers(create_app(settings)) == ["identity", "meta"]
+    assert register_routers(create_app(settings)) == [
+        "a2ui",
+        "identity",
+        "meta",
+    ]
     assert client.get("/api/health").status_code == 200
 
 

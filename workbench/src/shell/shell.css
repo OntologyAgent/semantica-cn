@@ -483,8 +483,16 @@
 
 .facts {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 6px 16px;
+}
+
+.facts dd {
+  min-width: 0;
+}
+
+.facts .pill {
+  white-space: normal; /* a status in a narrow column wraps instead of widening the page */
 }
 
 .facts__status {
@@ -529,9 +537,14 @@
 
 .state__questions {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 4px 16px;
   margin: 0;
+}
+
+.state__questions dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .state__questions dt {

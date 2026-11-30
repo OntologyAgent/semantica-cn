@@ -1,8 +1,10 @@
 /* Maps the A2UI renderer's theme variables (--a2ui-*) onto the semantic tokens.
- * The list below is the colour/font/shape set of @a2ui/web_core 0.16.1; WP05
- * verifies it against the installed package and completes the per-component
- * variables (button, card, textfield, ...). Missing variables fall back to
- * the renderer's defaults, never to a literal colour.
+ * The list below is the BASE set @a2ui/web_core 0.16.1 defines in its basic
+ * catalog's default stylesheet (verified against the installed package in
+ * WP05): colours, text, fonts, border, radius, spacing, line heights. The
+ * per-component variables (button, card, textfield, tabs, ...) derive from
+ * these in the package and keep its defaults; anything we do not set falls
+ * back to the package's own default, never to a literal colour here.
  */
 :root {
   --a2ui-color-background: var(--ground);
@@ -42,4 +44,17 @@
   --a2ui-border: 1px solid var(--border);
   --a2ui-border-width: 1px;
   --a2ui-border-radius: var(--radius-card);
+
+  /* spacing on the 4px grid of DESIGN.md; line heights as in base.css */
+  --a2ui-grid-base: 4px;
+  --a2ui-spacing-xs: 2px;
+  --a2ui-spacing-s: 4px;
+  --a2ui-spacing-m: 8px;
+  --a2ui-spacing-l: 16px;
+  --a2ui-spacing-xl: 32px;
+  --a2ui-line-height-body: 1.5;
+  --a2ui-line-height-headings: 1.25;
+
+  --a2ui-label-font-size: var(--fs-small);
+  --a2ui-label-font-weight: 500;
 }

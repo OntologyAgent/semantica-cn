@@ -49,6 +49,16 @@ Object.assign(globalThis, {
   Element: dom.window.Element,
   SVGElement: dom.window.SVGElement,
   MutationObserver: dom.window.MutationObserver,
+  // Custom elements (the A2UI Basic Catalog is Lit-based): the globals a
+  // custom-element definition and a shadow root need under jsdom.
+  Document: dom.window.Document,
+  DOMParser: dom.window.DOMParser,
+  ShadowRoot: dom.window.ShadowRoot,
+  CSSStyleSheet: dom.window.CSSStyleSheet,
+  HTMLSlotElement: dom.window.HTMLSlotElement,
+  HTMLTemplateElement: dom.window.HTMLTemplateElement,
+  DocumentFragment: dom.window.DocumentFragment,
+  customElements: dom.window.customElements,
   getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
   requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
   cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window),
@@ -58,6 +68,14 @@ Object.defineProperty(globalThis, 'navigator', {
   configurable: true,
   value: dom.window.navigator,
 });
+
+// jsdom's CSSStyleSheet has no constructable-stylesheet API; the A2UI Basic
+// Catalog builds its default sheet through `new CSSStyleSheet().replaceSync`
+// when an element connects. A no-op keeps that path from throwing (styles are
+// not under test; a real browser provides the real thing).
+if (typeof dom.window.CSSStyleSheet.prototype.replaceSync !== 'function') {
+  dom.window.CSSStyleSheet.prototype.replaceSync = function replaceSync() {};
+}
 
 /** test helper backing `tests/setup/media.ts` */
 globalThis.__workbenchMedia = {

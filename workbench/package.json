@@ -10,7 +10,8 @@
   "scripts": {
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
-    "test:shell": "node --import tsx --import ./tests/setup/dom.mjs --test \"tests/shell/*.test.ts\" \"tests/shell/*.test.tsx\"",
+    "test:shell": "node --import tsx --import ./tests/setup/dom.mjs --import ./tests/setup/virtual-a2ui.mjs --test \"tests/shell/*.test.ts\" \"tests/shell/*.test.tsx\"",
+    "test:a2ui": "node --import tsx --import ./tests/setup/dom.mjs --import ./tests/setup/virtual-a2ui.mjs --test \"tests/a2ui/*.test.ts\" \"tests/a2ui/*.test.tsx\"",
     "check:i18n": "node scripts/check-i18n.mjs",
     "e2e": "playwright test",
     "test:a11y": "node scripts/a11y-scan.mjs --assert"
@@ -20,16 +21,21 @@
     "fsevents": false
   },
   "dependencies": {
+    "@a2ui/markdown-it": "0.2.4",
+    "@a2ui/react": "0.16.1",
+    "@a2ui/web_core": "0.16.1",
     "i18next": "^26.4.1",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
-    "react-i18next": "^17.0.13"
+    "react-i18next": "^17.0.13",
+    "zod": "3.25.76"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.65.1",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.3",
+    "@types/markdown-it": "14.2.0",
     "@types/node": "^24.12.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",

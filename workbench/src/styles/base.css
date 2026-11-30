@@ -80,6 +80,8 @@ a {
   font-family: var(--mono);
   font-size: var(--fs-small);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere; /* hashes and IRIs wrap instead of widening the page */
+  min-width: 0;
 }
 
 td.num,

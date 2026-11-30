@@ -140,7 +140,7 @@ test('shell: a valid key enters the shell with exactly one h1, the identity, and
     assert.equal(titles[0].textContent, 'Overview');
     const identity = document.querySelector('.identity');
     assert.ok(identity);
-    assert.match(identity.textContent ?? '', /建模者/);
+    assert.match(identity.textContent ?? '', /Modeler/, 'the preset name follows the interface language (English here)');
     assert.match(identity.textContent ?? '', /modeler/);
     assert.match(identity.textContent ?? '', /Local/);
     const capabilities = screen.getByRole('table', { name: 'Server capabilities' });
@@ -228,10 +228,23 @@ test('shell: switching language changes the copy and <html lang>, remembers only
   const stub = installFetchStub();
   try {
     await mountShell(stub);
+    // The preset identity is product copy and follows the language (the user's finding in the demo).
+    assert.match(document.querySelector('.identity')?.textContent ?? '', /Modeler/);
+    assert.equal((document.body.textContent ?? '').includes('建模者'), false, 'no Chinese preset name in the English UI');
+    // A name that is not a preset stays exactly as given (pure mapping; the store is untouched here).
+    const { presetKeyOf } = await import('../../src/shell/identityName');
+    assert.equal(presetKeyOf('审计员 Ada'), null);
+    assert.equal(presetKeyOf('建模者'), 'modeler');
+    assert.equal(presetKeyOf('Modeler'), 'modeler');
+    assert.equal(presetKeyOf('评审者'), 'reviewer');
+    assert.equal(presetKeyOf('Reviewer'), 'reviewer');
+    assert.equal(presetKeyOf('发布者'), 'publisher');
+    assert.equal(presetKeyOf('Publisher'), 'publisher');
     act(() => changeLanguage('zh'));
     await waitFor(() => assert.equal(h1s()[0].textContent, '概览'));
     assert.equal(document.documentElement.lang, 'zh-CN');
     assert.equal(document.title, 'Semantica 本体建模工作台');
+    assert.match(document.querySelector('.identity')?.textContent ?? '', /建模者/);
     assert.match(document.body.textContent ?? '', /未交付/);
     assert.ok(screen.getByRole('navigation', { name: '导航' }));
     assert.doesNotMatch(document.body.textContent ?? '', RAW_KEY);
@@ -329,12 +342,12 @@ test('shell: switching to another verified identity changes the identity area an
     await waitFor(() => assert.ok(document.querySelector('.shell')));
     const identity = document.querySelector('.identity');
     assert.ok(identity);
-    assert.match(identity.textContent ?? '', /评审者/);
+    assert.match(identity.textContent ?? '', /Reviewer/, 'the reviewer preset is English in the English UI');
     assert.match(identity.textContent ?? '', /reviewer/);
     assert.equal(listVerifiedIdentities().length, 2);
     assertNoKeyAnywhere(MODELER_KEY, REVIEWER_KEY);
     // Back to the first identity without typing its key again.
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to 建模者' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to Modeler' }));
     assert.equal(getActiveKey(), MODELER_KEY);
   } finally {
     stub.restore();

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { ApiError, getJson } from '../api/client';
 import { type Identity, useKeys } from '../security/keys';
 import { PageFrame } from './PageFrame';
+import { useIdentityName } from './identityName';
 import { Empty, ErrorState, Forbidden, Loading, NotDelivered, Offline } from './states';
 
 interface Health {
@@ -44,6 +45,12 @@ function useFetch<T>(path: string): [FetchState<T>, () => void] {
 }
 
 export default OverviewPage;
+
+/** The current identity's name in the interface language (presets follow the language). */
+function IdentityFactName({ name }: { name: string }) {
+  const localizedName = useIdentityName(name);
+  return <>{localizedName || '—'}</>;
+}
 
 function OverviewPage({ forcedState }: { forcedState: string | null }) {
   const { t, i18n } = useTranslation();
@@ -120,7 +127,9 @@ function OverviewPage({ forcedState }: { forcedState: string | null }) {
     return (
       <dl className="facts" data-m="identity-facts">
         <dt>{t('shell.activeIdentity')}</dt>
-        <dd>{who.display_name || active?.display_name || '—'}</dd>
+        <dd>
+          <IdentityFactName name={who.display_name || active?.display_name || ''} />
+        </dd>
         <dt>{t('identity.roles')}</dt>
         <dd className="mono">{who.roles.length ? who.roles.join(', ') : '—'}</dd>
         <dt>{t('identity.assurance')}</dt>

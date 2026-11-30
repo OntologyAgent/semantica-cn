@@ -10,6 +10,7 @@ import { type PageProps, Link, matchRoute, navRoutes, routes, useLocation } from
 import { clearActiveKey, switchIdentity, useKeys } from '../security/keys';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LanguageToggle } from './LanguageToggle';
+import { useIdentityName } from './identityName';
 import { PageFrame } from './PageFrame';
 import {
   ConsoleIcon,
@@ -38,6 +39,7 @@ function IdentityArea() {
   const { activeIdentityId, verified } = useKeys();
   const active = verified.find((identity) => identity.id === activeIdentityId) ?? null;
   const others = verified.filter((identity) => identity.id !== activeIdentityId);
+  const activeName = useIdentityName(active?.display_name ?? '');
   return (
     <section className="identity" aria-labelledby="identity-title">
       <h2 id="identity-title" className="identity__title">
@@ -46,7 +48,7 @@ function IdentityArea() {
       {active ? (
         <>
           <p className="identity__name" data-m="identity-name">
-            {active.display_name}
+            {activeName}
             <span className="pill pill--neutral">{t('shell.current')}</span>
           </p>
           <dl className="identity__facts">
@@ -62,15 +64,9 @@ function IdentityArea() {
       {others.length > 0 ? (
         <ul className="identity__switch" aria-label={t('shell.verifiedThisSession')}>
           {others.map((identity) => (
+            // The list re-renders on a language switch through the parent's useTranslation.
             <li key={identity.id}>
-              <button
-                type="button"
-                className="btn btn--text"
-                onClick={() => switchIdentity(identity.id)}
-                aria-label={t('shell.switchTo', { name: identity.display_name })}
-              >
-                {t('shell.switchIdentity')}: {identity.display_name}
-              </button>
+              <SwitchButton identity={identity} />
             </li>
           ))}
         </ul>
@@ -89,6 +85,21 @@ function IdentityArea() {
 // collapsed — icons only, each still named for assistive technology. On a
 // wide screen the person folds or unfolds it (retreat step 1); narrower than
 // 980px it is folded by default and unfolds as a panel over the content.
+function SwitchButton({ identity }: { identity: { id: string; display_name: string } }) {
+  const { t } = useTranslation();
+  const name = useIdentityName(identity.display_name);
+  return (
+    <button
+      type="button"
+      className="btn btn--text"
+      onClick={() => switchIdentity(identity.id)}
+      aria-label={t('shell.switchTo', { name })}
+    >
+      {t('shell.switchIdentity')}: {name}
+    </button>
+  );
+}
+
 function Sidebar({
   current,
   collapsed,

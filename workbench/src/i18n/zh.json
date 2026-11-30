@@ -83,7 +83,12 @@
       "offlineHelp": "确认 semantica-workbench 正在运行，再点「进入」。",
       "roles": "角色",
       "assurance": "保证级别",
-      "assuranceLocal": "本地"
+      "assuranceLocal": "本地",
+      "names": {
+        "modeler": "建模者",
+        "reviewer": "评审者",
+        "publisher": "发布者"
+      }
     },
     "state": {
       "loading": "正在加载…",

@@ -83,7 +83,12 @@
       "offlineHelp": "Make sure semantica-workbench is running, then press Enter again.",
       "roles": "Roles",
       "assurance": "Assurance",
-      "assuranceLocal": "Local"
+      "assuranceLocal": "Local",
+      "names": {
+        "modeler": "Modeler",
+        "reviewer": "Reviewer",
+        "publisher": "Publisher"
+      }
     },
     "state": {
       "loading": "Loading…",

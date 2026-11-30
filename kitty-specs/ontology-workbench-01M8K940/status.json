@@ -1,7 +1,7 @@
 {
-  "event_count": 63,
-  "last_event_id": "01M8NH2BDRV4EVFYKTTRNG7Q69",
-  "materialized_at": "2026-11-30T06:07:55.832423+00:00",
+  "event_count": 64,
+  "last_event_id": "01M8NH2KVCZQJBT2B8ZTMDYEM8",
+  "materialized_at": "2026-11-30T06:08:04.460482+00:00",
   "mission_number": "",
   "mission_slug": "ontology-workbench-01M8K940",
   "mission_type": "software-dev",
@@ -9,12 +9,12 @@
     "approved": 4,
     "blocked": 0,
     "canceled": 0,
-    "claimed": 0,
+    "claimed": 1,
     "done": 0,
     "for_review": 0,
     "in_progress": 0,
     "in_review": 0,
-    "planned": 29
+    "planned": 28
   },
   "work_packages": {
     "WP01": {
@@ -127,7 +127,8 @@
       "model": "__resolved_model_absent__",
       "notes": [
         "Implemented in lane-d (T018–T023)",
-        "Ready for review — lane-d (reviewed at 3ba917df)"
+        "Ready for review — lane-d (reviewed at 3ba917df)",
+        "Independent review, 2 rounds (review-feedback-1..2.md). Round 2: PASS. After it: 651b69f7 (scripts/support; session.mjs was gitignored and never committed) and, on the user's ruling during the demo, one collapsible navigation bar (318e3ebb, 6b8cd917). Demo: 9 rows with the user on the real build, verdict 通过 (demos/WP04/README.md). Approved for merge by the user (合并吧, 2026-11-30)."
       ],
       "provider": "__resolved_provider_absent__",
       "review_result": {
@@ -146,11 +147,23 @@
       }
     },
     "WP05": {
-      "actor": "finalize-tasks",
+      "actor": "zcode",
+      "agent_profile": "__resolved_profile_absent__",
+      "agent_profile_version": "__resolved_profile_version_absent__",
       "force_count": 0,
-      "lane": "planned",
-      "last_event_id": "01M8KVXG1FV5MHG7489SVXC0NN",
-      "last_transition_at": "2026-11-29T14:39:02.191152+00:00"
+      "lane": "claimed",
+      "last_event_id": "01M8NH2KVCZQJBT2B8ZTMDYEM8",
+      "last_transition_at": "2026-11-30T06:08:04.460482+00:00",
+      "model": "__resolved_model_absent__",
+      "provider": "__resolved_provider_absent__",
+      "role": "implementer",
+      "subtasks": {
+        "T024": "done",
+        "T025": "done",
+        "T026": "done",
+        "T027": "done",
+        "T028": "done"
+      }
     },
     "WP06": {
       "actor": "finalize-tasks",

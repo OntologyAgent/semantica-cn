@@ -388,5 +388,6 @@ test('shell: stylesheets outside tokens.css carry no literal colour, and the sel
   }
   assert.match(blocksOf(shell, '.sidebar--folded').join(), /width: var\(--rail-width\)/);
   assert.equal(/\.rail\b/.test(shell), false, 'the two-bar layout is gone');
+  assert.match(blocksOf(shell, '.shell__body').join(), /grid-template-columns: auto minmax\(0, 1fr\) auto/, 'one track per child; the content track can shrink');
   assert.match(blocksOf(shell, '.sidebar').join(), /width: var\(--sidebar-width\)/);
 });

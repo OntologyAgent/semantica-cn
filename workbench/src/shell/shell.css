@@ -241,8 +241,10 @@
 
 .shell__body {
   display: grid;
-  /* navigation, content, side panel — three tracks, one per child */
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  /* navigation, content, side panel — three tracks, one per child; the content
+     track may shrink below its content, so wide tables never push the side
+     panel off the page */
+  grid-template-columns: auto minmax(0, 1fr) auto;
   min-height: 0;
 }
 
@@ -635,7 +637,7 @@
 
 @media (max-width: 979.98px) {
   .shell__body {
-    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
   /* The bar is folded here whatever React thinks yet; the unfolded panel is

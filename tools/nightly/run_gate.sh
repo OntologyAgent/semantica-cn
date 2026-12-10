@@ -21,7 +21,7 @@ LOG=$(mktemp)
 # all-extras is not installable on macOS (faiss-gpu / cuda-bindings).
 uv sync --frozen --extra explorer --extra vectorstore-qdrant --extra embeddings-local \
   --extra viz --extra graph-embeddings --extra ingest-tableau --extra nlp-langdetect \
-  --extra split-tiktoken -q
+  --extra split-tiktoken --extra documents -q
 
 env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
   uv run --frozen pytest -m "not integration" -q > "$LOG" 2>&1

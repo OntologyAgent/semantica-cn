@@ -2,7 +2,7 @@
 title: Salesforce 集成
 description: 将 Salesforce sObject 与 SOQL 查询中的 CRM 记录摄取进 Semantica 知识图谱流水线。
 source: integrations/salesforce.md
-source_version: 4a27e1cbb644f3f97db0db5878c81926e86ad9d3
+source_version: 9acc95e035aa4c76936359488ce03e34b58f90d1
 icon: "cloud"
 ---
 
@@ -347,8 +347,8 @@ if not connector.test_connection():
 
 ## 延伸阅读
 
-- [摄取模块](../reference/ingest.md) — `SalesforceIngestor` 完整 API 与所有其他摄取器。
+- [摄取模块](/reference/ingest): `SalesforceIngestor` 完整 API 与所有其他摄取器。
 - [Snowflake 集成](./snowflake.md) — 设计类似的关系型数仓连接器。
 - [Databricks 集成](./databricks.md) — Lakehouse 连接器。
 - [安装](../installation.md) — 全部可选依赖 extras。
-- [知识图谱](../reference/kg.md) — 用摄取来的 Salesforce 数据构建知识图谱。
+- [知识图谱](/reference/kg): 用摄取来的 Salesforce 数据构建知识图谱。

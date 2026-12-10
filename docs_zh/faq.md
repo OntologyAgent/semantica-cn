@@ -2,7 +2,7 @@
 title: 常见问题
 description: Semantica 常见问题：安装、功能、集成与故障排查。
 source: faq.md
-source_version: ef2fa361683dbe3bf739004a90c6159e64da82df
+source_version: 86aecc254ba97ff9dbb8d24b0cfe22908f80dd97
 icon: "circle-question"
 ---
 
@@ -19,7 +19,7 @@ icon: "circle-question"
 | 需要 API key 吗？ | 可选：模式抽取无需任何 key |
 | 兼容 LangChain / LlamaIndex 吗？ | 兼容：Semantica 是叠加层，不是替代品 |
 | 生产可用吗？ | 可以：1000+ 项测试，每个版本都随附安全修复（见 [CHANGELOG](https://github.com/semantica-agi/semantica/blob/main/CHANGELOG.md)） |
-| 最新版本？ | **v0.7.0**（2026 年 9 月） |
+| 最新版本？ | **v0.8.0**（2026 年 12 月） |
 | 支持本地 LLM 吗？ | 支持：经 LiteLLM 接 Ollama，气隙环境用 HuggingFaceLLM |
 
 
@@ -72,9 +72,9 @@ Semantica 解释的是模型*之外*的部分：用了什么上下文和数据�
 
 <Accordion title="最新版本是多少？" icon="star">
 
-**v0.7.0**：2026 年 9 月发布。
+**v0.8.0**：2026 年 12 月发布。
 
-亮点：核心安装依赖从 44 个包精简到 22 个，其余转为可选 extra（要沿用旧的捆绑安装行为，用 `pip install "semantica[all]"`）。新增分层社区 GraphRAG（Hierarchical Community GraphRAG：多层社区发现(Community Detection)、汇总式报告、global/DRIFT 混合检索）、六个新数据连接器（BigQuery、Redshift、Power BI、Airflow，外加 JSONL 摄取）、按模式引导的抽取校验（schema-guided extraction validation）、感知来源的真值维护（truth maintenance，为图事实引入信任等级），以及持久化的 SQLite 抽取缓存后端；另有 40+ 项正确性修复。要求 Python 3.10+（不再支持 3.8/3.9）。两处破坏性变更：`Entity.confidence` 改为 `Optional[float]`；`PolicyEngine.check_compliance` 对无法评估的规则现在抛出 `ProcessingError`，不再返回 `False`。0.6.x 系列还带来了：每个版本带密码学签名（SLSA + Sigstore）、真实的向量库枚举，以及 Anthropic/Gemini/Ollama/DeepSeek/Novita 一等 LLM 提供商包装器。完整历史见 [CHANGELOG](https://github.com/semantica-agi/semantica/blob/main/CHANGELOG.md)。
+亮点：一次安全版本，关闭了全部未决安全通告，包括旧版 `POST /build` 路由上的 API key 认证、五项 SSRF 修复（rdflib JSON-LD `@context` 与 SPARQL `SERVICE`、robots.txt、IPv6/CGNAT 绕过）、Explorer 去重端点的资源上限，以及最后几处 Cypher/SQL/SPARQL 插值缺口。新特性：五个企业连接器（Looker、Tableau、Dynamics 365、ServiceNow、Cassandra）、`RelationalSchemaMapper`、信任等级分级与快照一致的 grounded RAG 上下文、带回滚检查点的双时态真值维护、无冲突的 v2 溯源校验和、可选接入的决策评测钩子，以及记忆系统基准测试框架。要求 Python 3.11.5+（不再支持 3.10）。破坏性变更见 README 的 "What's New" 节与 [CHANGELOG](https://github.com/semantica-agi/semantica/blob/main/CHANGELOG.md)（完整历史也在其中）。
 
 ```bash
 pip install --upgrade semantica

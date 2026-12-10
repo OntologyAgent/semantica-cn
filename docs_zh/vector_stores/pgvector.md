@@ -2,7 +2,7 @@
 title: "pgvector 向量库"
 description: "PostgreSQL + pgvector 扩展：余弦、L2、内积相似度检索，带 IVFFlat 与 HNSW 索引。"
 source: vector_stores/pgvector.md
-source_version: 9af77b089122f718e7b3e1bd2903963ea04882dd
+source_version: 7fbc9fa0e2c3f740472bcca24d4688af62f6b3a3
 icon: "database"
 ---
 
@@ -390,4 +390,4 @@ TEST_PGVECTOR_URL="postgresql://postgres:postgres@localhost:5432/test" \
 - [pgvector 文档](https://github.com/pgvector/pgvector)
 - [PgVector Python 客户端](https://github.com/pgvector/pgvector-python)
 - [psycopg 文档](https://www.psycopg.org/)
-- [向量库模块](../reference/vector_store.md)
+- [向量库模块](/reference/vector_store)

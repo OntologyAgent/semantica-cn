@@ -2,7 +2,7 @@
 title: Agno 集成
 description: 五个各司其职的组件，把 Semantica 语义智能栈接入 Agno 多智能体团队。
 source: integrations/agno.md
-source_version: e368d86b27817c438dbfe15e415e6219c78f1ce1
+source_version: 9c7e925f78bc3051dd589d5f9b0c1cef63576029
 icon: "robot"
 ---
 
@@ -26,11 +26,11 @@ pip install "semantica[agno,graph-neo4j,vectorstore-pgvector]"
 
 ## 组件一览
 
-- **AgnoContextStore** — `AgentMemory(db=…)`: 用「向量 + 上下文图(Context Graph)」混合记忆取代 Agno 的扁平存储，为任意智能体加上决策追踪与先例检索。
-- **AgnoKnowledgeGraph** — `Agent(knowledge=…)`: 文档流经完整的 Semantica 抽取流水线，进入一个可多跳 GraphRAG 查询的 `ContextGraph`。
-- **AgnoDecisionKit** — `Agent(tools=[…])`: 6 个决策智能工具：记录决策、查找先例、追踪因果链、分析影响、检查策略、汇总历史。
-- **AgnoKGToolkit** — `Agent(tools=[…])`: 7 个知识图谱构建工具：抽取实体、抽取关系、加入图谱、查询图谱、查找关联、推断事实、导出子图。
-- **AgnoSharedContext** — 团队级：所有智能体共享同一个 `ContextGraph`。每个智能体通过 `bind_agent()` 获得按角色限定范围的视图，写入操作会带上角色标签。
+- **AgnoContextStore** (`AgentMemory(db=…)`): 用「向量 + 上下文图(Context Graph)」混合记忆取代 Agno 的扁平存储，为任意智能体加上决策追踪与先例检索。
+- **AgnoKnowledgeGraph** (`Agent(knowledge=…)`): 文档流经完整的 Semantica 抽取流水线，进入一个可多跳 GraphRAG 查询的 `ContextGraph`。
+- **AgnoDecisionKit** (`Agent(tools=[…])`): 6 个决策智能工具：记录决策、查找先例、追踪因果链、分析影响、检查策略、汇总历史。
+- **AgnoKGToolkit** (`Agent(tools=[…])`): 7 个知识图谱构建工具：抽取实体、抽取关系、加入图谱、查询图谱、查找关联、推断事实、导出子图。
+- **AgnoSharedContext**（团队级）：所有智能体共享同一个 `ContextGraph`。每个智能体通过 `bind_agent()` 获得按角色限定范围的视图，写入操作会带上角色标签。
 
 
 ## 组件详解
@@ -223,7 +223,7 @@ from integrations.agno import (
 
 ## 延伸阅读
 
-- [上下文模块](../reference/context.md) — 支撑本集成的 `AgentContext` 与 `ContextGraph`。
-- [知识图谱](../reference/kg.md) — `AgnoKnowledgeGraph` 所用的知识图谱构建能力。
-- [LLM](../reference/llms.md) — 为 Agno 智能体配置大语言模型(LLM)提供商。
-- [向量库](../reference/vector_store.md) — `AgnoContextStore` 的向量后端。
+- [上下文模块](/reference/context): 支撑本集成的 `AgentContext` 与 `ContextGraph`。
+- [知识图谱](/reference/kg): `AgnoKnowledgeGraph` 所用的知识图谱构建能力。
+- [LLM](/reference/llms): 为 Agno 智能体配置大语言模型(LLM)提供商。
+- [向量库](/reference/vector_store): `AgnoContextStore` 的向量后端。

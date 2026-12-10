@@ -2,7 +2,7 @@
 title: Snowflake 集成
 description: 将 Snowflake 表和查询中的结构化数据摄取进 Semantica 知识图谱流水线。
 source: integrations/snowflake.md
-source_version: 11f2cd9da8dc58b2315de98cdb6c1c26a6bd50c3
+source_version: 824a087f7063c6c1f9fb7bf9953cab41b4ee3872
 icon: "snowflake"
 ---
 
@@ -173,8 +173,8 @@ if not connector.test_connection():
 
 ## 延伸阅读
 
-- [摄取模块](../reference/ingest.md) — SnowflakeIngestor 及所有其他摄取器的完整参考。
+- [摄取模块](/reference/ingest): SnowflakeIngestor 及所有其他摄取器的完整参考。
 - [Databricks 集成](./databricks.md) — Snowflake + Databricks 混合架构的配套连接器。
-- [流水线](../reference/pipeline.md) — 把 Snowflake 摄取用作流水线步骤。
+- [流水线](/reference/pipeline): 把 Snowflake 摄取用作流水线步骤。
 - [安装](../installation.md) — 全部可选依赖 extras。
-- [知识图谱](../reference/kg.md) — 用摄取来的 Snowflake 数据构建知识图谱。
+- [知识图谱](/reference/kg): 用摄取来的 Snowflake 数据构建知识图谱。

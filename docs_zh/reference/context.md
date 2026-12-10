@@ -2,7 +2,7 @@
 title: "上下文模块（Context）"
 description: "智能体上下文图、决策跟踪、因果链、先例搜索、政策执行与多跳 GraphRAG。"
 source: reference/context.md
-source_version: 890e1dae13adce7ccb80ce0b1728b1cb93d8d321
+source_version: 3387e8847f30fa1d82832084cd7f8b742036e03f
 icon: "brain"
 ---
 
@@ -454,12 +454,37 @@ print("Nodes: {}, Edges: {}".format(stats["node_count"], stats["edge_count"]))
 | `stats()` | `Dict` | 节点/边计数、类型分布、图密度 |
 | `density()` | `float` | 图密度得分 |
 | `save_to_file(path, format="json")` | `None` | 把图持久化为 JSON 或 Markdown 目录 |
-| `load_from_file(path, format="json")` | `None` | 从 JSON 或 Markdown 目录替换图状态 |
+| `load_from_file(path, format="json", check_withdrawals=False, provenance_store=None)` | `None` | 从 JSON 或 Markdown 目录替换图状态；可选择拒绝会让已撤回源版本复活的快照 |
 | `build_from_conversations(conversations, link_entities)` | `Dict` | 从对话数据构建图 |
 | `link_graph(other_graph, source_node_id, target_node_id, link_type)` | `str` | 创建跨图导航链接；返回 `link_id` |
 | `navigate_to(link_id)` | `Tuple` | 沿跨图链接到达 `(target_graph, target_node_id)` |
 | `cross_graph_path(source_node_id, target_graph, target_node_id, max_hops)` | `Dict` | 跨链接图的最短路径 |
 | `clear()` | `None` | 重置图状态和全部索引 |
+
+### 带撤回检查的快照恢复
+
+`load_from_file()` 可以拒绝一个会让部署方已撤回的源版本复活的快照。该检查默认关闭，对既有的替换路径没有任何改变：
+
+```python
+from semantica.context import ContextGraph
+from semantica.provenance import ProvenanceManager
+
+graph = ContextGraph()
+graph.load_from_file(
+    "snapshot.json",
+    check_withdrawals=True,
+    provenance_store=ProvenanceManager(),  # or any ProvenanceStorage
+)
+```
+
+候补图从读取并哈希的确切字节解析而来，在线程外构建，并在触碰活图之前完成筛查：
+
+- **候补绑定** — 节点或边可以用 `source_document` 和 `source_version` 元数据声明自己的绑定，此时恰好校验那一对。否则实体溯源历史里记录的每个修订都提供一个绑定：当前条目加上已归档的 `{entity_id}:v:{...}` 修订（`source_document` 加 `metadata["source_version"]` 或 `metadata["version"]`）。没有记录绑定的实体不被筛查。同一实体 id 下的较新条目绝不会被当作旧快照安全的证据：若历史同时混有已撤回与未撤回的绑定而快照未声明它包含哪个修订，恢复会因歧义被拒绝。
+- **撤回** — 一条带 `entity_type="source_version"` 的已失效溯源条目。其 `source_document` 指名被撤回的源，版本元数据指名被撤回的版本。不带版本元数据的撤回适用于该源的每个版本；否则只适用于该确切版本。
+- **拒绝** — 抛 `RestoreRefusedError`，`reason` 为 `"withdrawn_source_version"`、`"ambiguous_source_version"`（快照未声明它包含多个已记录修订中的哪一个）、`"input_changed"`（文件在读后发生了变化）或 `"provenance_changed"`（候补图准备期间存储发生了变动）。活图、其派生索引及其撤回记录均不受影响。
+- **发布不确定** — 若交换期间生效后失败，抛 `RestoreUncertainError`；不声称已回滚，因此对外服务前应重新读取图。
+
+`GraphSession.from_file()` 转发同样的两个参数。只有 JSON 快照会被筛查，对 Markdown 请求该检查会抛 `ValidationError`。最终的输入同一性与溯源修订检查以及发布都在图锁下运行，发布安装的正是被筛查过的那个候补图而不是重放插入钩子。溯源存储只读不加锁：最终修订读取之后落库的存储写入不在本边界之内，也没有跨进程比较交换或全局原子性声明。
 
 ### 距离智能（v0.5.0）
 

@@ -2,7 +2,7 @@
 title: CrewAI 集成
 description: 通过三个即插即用组件，为 CrewAI 团队(Crew)提供共享的语义知识图谱、决策智能与基于图的检索。
 source: integrations/crewai.md
-source_version: 3c67f1eca734e71da2ebbfd7f2ac91971b8e4720
+source_version: 5a944d75d58f119144982e74037b7c7edb9eb9dc
 icon: "users"
 ---
 
@@ -18,9 +18,9 @@ pip install "crewai>=0.80.0"
 
 ## 组件一览
 
-- **SemanticaKGTool** — `Agent(tools=[…])`: 5 个知识图谱构建/查询动作：抽取实体、抽取关系、加入图谱、查询图谱、查找关联。
-- **SemanticaDecisionTool** — `Agent(tools=[…])`: 5 个决策智能动作：记录决策、查找先例、追踪因果链、分析影响、检查策略。
-- **SemanticaKnowledgeSource** — `Crew(knowledge_sources=[…])`: 把 `ContextGraph` 序列化进 CrewAI 的知识存储，让每个智能体都能检索这张图。
+- **SemanticaKGTool** (`Agent(tools=[…])`): 5 个知识图谱构建/查询动作：抽取实体、抽取关系、加入图谱、查询图谱、查找关联。
+- **SemanticaDecisionTool** (`Agent(tools=[…])`): 5 个决策智能动作：记录决策、查找先例、追踪因果链、分析影响、检查策略。
+- **SemanticaKnowledgeSource** (`Crew(knowledge_sources=[…])`): 把 `ContextGraph` 序列化进 CrewAI 的知识存储，让每个智能体都能检索这张图。
 
 ## 组件详解
 
@@ -143,7 +143,7 @@ from integrations.crewai import (
 
 ## 延伸阅读
 
-- [上下文模块](../reference/context.md) — 支撑本集成的 `AgentContext` 与 `ContextGraph`。
-- [语义抽取](../reference/semantic_extract.md) — `SemanticaKGTool` 所用的 `NERExtractor` / `RelationExtractor`。
-- [LLM](../reference/llms.md) — 为 crew 中的智能体配置大语言模型(LLM)提供商。
-- [向量库](../reference/vector_store.md) — `SemanticaDecisionTool` 所用的向量后端。
+- [上下文模块](/reference/context): 支撑本集成的 `AgentContext` 与 `ContextGraph`。
+- [语义抽取](/reference/semantic_extract): `SemanticaKGTool` 所用的 `NERExtractor` / `RelationExtractor`。
+- [LLM](/reference/llms): 为 crew 中的智能体配置大语言模型(LLM)提供商。
+- [向量库](/reference/vector_store): `SemanticaDecisionTool` 所用的向量后端。

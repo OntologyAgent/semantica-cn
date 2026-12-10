@@ -2,7 +2,7 @@
 title: "摄取模块（Ingest）"
 description: "从文件、Parquet、XML、网页、公共 API、订阅源、流、代码仓库、邮件和数据库统一摄取数据。"
 source: reference/ingest.md
-source_version: c1e15b8e436acdd7bb019d5934f885cceb028eb1
+source_version: b038eb244d1f071dcdabdbf6b293d61fbfbc180e
 icon: "database"
 ---
 
@@ -36,6 +36,7 @@ icon: "database"
 | `XMLIngestor` | XXE 安全的 XML 解析，可选 XSD 模式校验 |
 | `EmailIngestor` | IMAP/POP3 邮件摄取，支持附件提取 |
 | `OntologyIngestor` | OWL/RDF/Turtle 本体文件摄取 |
+| `OhiIngestor` | OHI 目录本体 release 摄取，带大小与 SHA-256 校验 |
 | `MCPIngestor` | Model Context Protocol (MCP) 资源摄取 |
 | `ingest()` | 统一分发器：从路径或 URL 自动识别来源类型 |
 
@@ -620,6 +621,24 @@ data = ingestor.ingest_ontology("domain_ontology.owl", format="turtle")
 from semantica.ingest import ingest_ontology
 data = ingest_ontology("domain_ontology.ttl")
 ```
+
+## OhiIngestor
+
+从 [OHI 目录](https://ohi.dev)加载已发布的本体，而不必手动下载文件：
+
+```python
+from semantica.ingest import OhiIngestor
+
+ingestor = OhiIngestor()
+
+for hit in ingestor.search("provenance", limit=5):
+    print(hit["reference"], hit["title"])
+
+ontology = ingestor.ingest_ontology("w3c/prov-o@2013")
+print(ontology.metadata["ohi"]["artifact"]["sha256"])
+```
+
+`w3c/prov-o` 选取最新 release；`w3c/prov-o@2013` 固定到确切版本。摄取器只从 `api.ohi.dev` 走 HTTPS 下载，解析前校验目录声明的大小与 SHA-256，并把 release 详情记录进 `metadata["ohi"]`。详见 [OHI 集成指南](/integrations/ohi)。
 
 ## 自定义摄取器
 

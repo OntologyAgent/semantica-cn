@@ -2,21 +2,21 @@
 title: Docling 集成
 description: 原生 Docling 集成：高保真解析 PDF、DOCX 与 PPTX，支持表格抽取与 OCR。
 source: integrations/docling.md
-source_version: f246be0aa16d70cf892f39488aa272f97c033014
+source_version: 87d33b228dfaa7c0fc5da5118a7514cd876ebb66
 icon: "file-lines"
 ---
 
-> 解析复杂文档——PDF、DOCX、PPTX、HTML——提供高保真的表格抽取，并内置 OCR。
+> 解析包括 PDF、DOCX、PPTX、HTML 在内的复杂文档，提供高保真的表格抽取，并内置 OCR。
 
 
 ## 概览
 
 Docling 通过 `DoclingParser` 集成到 Semantica 的 `parse` 模块：文档先经过 Docling 的版面分析引擎(layout engine)，再直接进入 Semantica 的抽取与知识图谱(Knowledge Graph)流水线。
 
-- **多格式** — PDF、DOCX、PPTX、HTML 等。
-- **表格抽取** — 高保真表格解析，自动识别表头。
-- **OCR 支持** — 内置光学字符识别(OCR)，可直接处理扫描文档。
-- **Markdown 导出** — 输出整洁的 Markdown，为大语言模型(LLM)消费场景优化。
+- **多格式**：PDF、DOCX、PPTX、HTML 等。
+- **表格抽取**：高保真表格解析，自动识别表头。
+- **OCR 支持**：内置光学字符识别(OCR)，可直接处理扫描文档。
+- **Markdown 导出**：输出整洁的 Markdown，为大语言模型(LLM)消费场景优化。
 
 
 ## 安装
@@ -92,7 +92,7 @@ print(f"Pages: {result.get('total_pages')}")
 
 ## 延伸阅读
 
-- [解析模块](../reference/parse.md) — `DocumentParser` 与 `DoclingParser` 的完整参考。
-- [摄取模块](../reference/ingest.md) — 解析之前先加载文档。
-- [语义抽取](../reference/semantic_extract.md) — 在解析后的文本上执行命名实体识别(NER)与关系抽取。
-- [流水线](../reference/pipeline.md) — 在完整流水线中使用 `DoclingParser`。
+- [解析模块](/reference/parse): `DocumentParser` 与 `DoclingParser` 的完整参考。
+- [摄取模块](/reference/ingest): 解析之前先加载文档。
+- [语义抽取](/reference/semantic_extract): 在解析后的文本上执行命名实体识别(NER)与关系抽取。
+- [流水线](/reference/pipeline): 在完整流水线中使用 `DoclingParser`。

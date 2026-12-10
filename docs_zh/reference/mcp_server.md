@@ -2,7 +2,7 @@
 title: "MCP 服务器（MCP Server）"
 description: "模型上下文协议(MCP)服务器：把 Semantica 的全部能力暴露给 Claude Desktop、VS Code、Cursor 及任何支持 MCP 的工具。"
 source: reference/mcp_server.md
-source_version: 66e6638d4452492272586f33eb8785167db290cf
+source_version: 72733b74ef0eb4e28ab1b10f5a5892cca4d1123a
 icon: "plug"
 ---
 
@@ -151,10 +151,27 @@ MCP 服务器包含在基础安装中：无需任何 extra。
 | `SEMANTICA_KG_PATH` | *（无：内存图）* | 首次使用时加载的持久化图文件路径 |
 | `SEMANTICA_KG_AUTO_RELOAD` | `false` | 设为 `true` 时，在下一次图操作前重新加载已变更的图文件修订 |
 | `SEMANTICA_LOG_LEVEL` | `WARNING` | 日志详细程度：`DEBUG`、`INFO`、`WARNING` |
+| `SEMANTICA_PROVENANCE_DB` | *（无）* | `get_provenance` 使用的 SQLite 溯源数据库；优先于 `EXPLORER_PROVENANCE_DB` |
+| `EXPLORER_PROVENANCE_DB` | *（无）* | 与 Explorer 共用的回退溯源数据库路径 |
 
 <Warning>
   **不设置 `SEMANTICA_KG_PATH`，图就从空开始。** MCP 服务器在首次使用时创建全新的内存 `ContextGraph`。把 `SEMANTICA_KG_PATH` 指向之前保存的图文件，即可跨服务器重启恢复状态。不设置的话，进程退出时全部数据丢失。
 </Warning>
+
+### 溯源查询
+
+`get_provenance` 读取 `SEMANTICA_PROVENANCE_DB`（或 `EXPLORER_PROVENANCE_DB`）指定的 SQLite 数据库。图节点元数据从不作为溯源回退。
+
+| 状态 | 含义 |
+| :--- | :--- |
+| `ok` | 找到了当前的溯源记录。 |
+| `not_found` | 配置的存储中没有该实体的当前记录。`lineage` 可能仍然存在。 |
+| `not_configured` | 两个溯源环境变量都未设置（空白值视为未设置）。 |
+| `invalid_store` | 配置了路径但数据库文件缺失或不可读。 |
+| `integrity_failed` | 返回了记录或血缘，但逐条校验和验证失败。请把载荷视为不可信。 |
+| `error` | 查询意外失败。消息在服务器日志里，不在响应中。 |
+
+`include_metadata`（默认 `true`）控制派生的 `sources` 列表；它不会从单条溯源或血缘记录中剥离 `metadata`。`provenance` 包含当前记录；`lineage` 包含完整的 `get_lineage()` 链。`first_seen` 与 `last_updated` 是血缘范围的聚合值。已失效的记录仍可见，带 `invalidated: true`。`invalid_store` 与 `error` 响应会置 `isError: true`；其余状态不会。
 
 ### 选择加入的文件刷新
 
@@ -170,7 +187,7 @@ MCP 服务器包含在基础安装中：无需任何 extra。
 
 ## 工具
 
-MCP 服务器暴露 15 个工具，任何已连接的 AI 助手都可以调用：
+MCP 服务器暴露以下工具，任何已连接的 AI 助手都可以调用：
 
 | 工具 | 类别 | 说明 |
 | :---- | :-------- | :----------- |
@@ -189,6 +206,7 @@ MCP 服务器暴露 15 个工具，任何已连接的 AI 助手都可以调用�
 | `delete_node` | 图操作 | 软删除（归档）节点并持久化到 `SEMANTICA_KG_PATH` |
 | `run_reasoning` | 推理 | 对事实前向链接 IF/THEN 规则 |
 | `export_graph` | 推理与导出 | 序列化图（`turtle`/`ttl`：RDF Turtle 别名、`nt`、`xml`、`json-ld`、`json`） |
+| `get_provenance` | 推理与导出 | 从配置的溯源数据库读取节点的最新溯源记录与血缘 |
 
 ### 知识抽取
 

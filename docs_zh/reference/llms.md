@@ -2,7 +2,7 @@
 title: "LLM 模块（LLMs）"
 description: "生成式大语言模型(LLM)提供商，外加 TypeSafe Jev 类型化决策。"
 source: reference/llms.md
-source_version: 03bf2eac8bd1940a776b68e478b9e7a4a5989f9e
+source_version: f2067b309b5e30b958c1f160d53d4ffe0f276843
 icon: "microchip"
 ---
 
@@ -490,6 +490,20 @@ llm = OpenAI(
 <Note>
   `base_url` 在构造时校验。非 HTTP(S) 协议会抛 `ValueError`，以防服务端请求伪造(SSRF)攻击（v0.5.0 修复）。
 </Note>
+
+需要按端点传 JSON 字段的网关可以用 `extra_body` 发送。它作用于 `generate()`、`generate_structured()` 与 `generate_typed()`，可以设在提供商上也可以逐调用设置（调用级取值优先）：
+
+```python
+llm = OpenAI(
+    model="qwen2.5-72b",
+    base_url="https://my-internal-gateway.company.com/v1",
+    extra_body={"custom_option": {"enabled": True}},
+)
+
+answer = llm.generate("Summarise the filing.", extra_body={"trace": "extraction"})
+```
+
+请求保持非流式（`stream=False`），因此 `extra_body` 里的 `stream` 键会被忽略。字典在发送前会拷贝一份，你传入的对象保持不变。抽取器接受同一选项并将其计入抽取缓存键，因此不同的扩展设置不会共享缓存结果。
 
 ## 在抽取器中使用生成式提供商
 

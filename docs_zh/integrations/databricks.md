@@ -2,7 +2,7 @@
 title: Databricks 集成
 description: 把 Unity Catalog 元数据与 Delta Lake 表从 Databricks 摄取到 Semantica 的知识图谱流水线。
 source: integrations/databricks.md
-source_version: 1b26eb0f716c0da18696177687d5732360f5835e
+source_version: 11b31c28658f4557621a5ebc923cec7bacc5051c
 icon: "cloud"
 ---
 
@@ -194,8 +194,8 @@ if not connector.test_connection():
 
 ## 延伸阅读
 
-- [摄取模块](../reference/ingest.md) — `DatabricksIngestor` 与全部其他摄取器的完整参考。
+- [摄取模块](/reference/ingest): `DatabricksIngestor` 与全部其他摄取器的完整参考。
 - [Snowflake 集成](./snowflake.md) — 面向 Snowflake + Databricks 混合数据体系的配套连接器。
-- [流水线](../reference/pipeline.md) — 把 Databricks 摄取作为流水线的一个步骤。
+- [流水线](/reference/pipeline): 把 Databricks 摄取作为流水线的一个步骤。
 - [安装](../installation.md) — 全部可选依赖 extras。
-- [知识图谱](../reference/kg.md) — 用摄取到的 Databricks 数据构建知识图谱。
+- [知识图谱](/reference/kg): 用摄取到的 Databricks 数据构建知识图谱。
